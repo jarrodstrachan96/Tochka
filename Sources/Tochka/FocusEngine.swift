@@ -1,0 +1,367 @@
+import AppKit
+import Combine
+import TochkaCore
+
+/// Owns the overlay windows and keeps them positioned beneath the window(s) that should
+/// stay sharp. It polls the window list (cheap, permission-free) rather than relying on
+/// Accessibility notifications, polling faster while a mouse button is held so dragged
+/// and resized windows are tracked smoothly.
+@MainActor
+final class FocusEngine: ObservableObject {
+    enum Status: Equatable {
+        case off
+        case on
+        /// Focus is on, but the front app is on the ignore list.
+        case paused(appName: String)
+    }
+
+    enum PeekScope {
+        case all
+        case displays(Set<UInt32>)
+
+        func contains(_ display: UInt32) -> Bool {
+            switch self {
+            case .all: true
+            case .displays(let set): set.contains(display)
+            }
+        }
+    }
+
+    @Published private(set) var status: Status = .off
+    @Published private(set) var toggleState = DisplayToggleState()
+
+    /// The most recent frontmost app that isn't Tochka, so "ignore front app" works
+    /// even while Tochka's settings window is in front.
+    private(set) var lastExternalApp: NSRunningApplication?
+
+    private let prefs: Preferences
+    private struct OverlayKey: Hashable {
+        var display: UInt32
+        /// 0 when Space IDs can't be read and one overlay joins every Space.
+        var space: UInt64
+    }
+
+    private var overlays: [OverlayKey: OverlayWindow] = [:]
+    private var peeks: [UUID: PeekScope] = [:]
+    private var observers: [NSObjectProtocol] = []
+    private var cancellables: Set<AnyCancellable> = []
+    private var loopTask: Task<Void, Never>?
+
+    private static let stageManagerBundleID = "com.apple.WindowManager"
+
+    init(prefs: Preferences) {
+        self.prefs = prefs
+        toggleState.setAll(prefs.settings.startEnabled)
+        lastExternalApp = NSWorkspace.shared.frontmostApplication.flatMap { $0 == .current ? nil : $0 }
+
+        rebuildOverlays()
+        observeSystem()
+
+        prefs.$settings
+            .dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.applyStyle()
+                    self?.tick()
+                }
+            }
+            .store(in: &cancellables)
+
+        startLoop()
+    }
+
+    var screenIDs: [UInt32] { NSScreen.screens.map(\.displayID) }
+
+    // MARK: - Toggling
+
+    var isAnyEnabled: Bool { toggleState.isAnyEnabled(among: screenIDs) }
+
+    func toggleAll() {
+        toggleState.toggleAll(screens: screenIDs)
+        tick()
+    }
+
+    func setEnabled(_ enabled: Bool) {
+        toggleState.setAll(enabled)
+        tick()
+    }
+
+    func toggle(display: UInt32) {
+        toggleState.toggle(display, screens: screenIDs)
+        tick()
+    }
+
+    func isEnabled(display: UInt32) -> Bool {
+        toggleState.isEnabled(display)
+    }
+
+    /// Adds or removes the front app (or the last one, if Tochka is in front) from the ignore list.
+    func toggleIgnoreFrontApp() {
+        guard let bundleID = ignoreTarget?.bundleIdentifier else { return }
+        if let index = prefs.settings.ignoredApps.firstIndex(of: bundleID) {
+            prefs.settings.ignoredApps.remove(at: index)
+        } else {
+            prefs.settings.ignoredApps.append(bundleID)
+        }
+    }
+
+    var ignoreTarget: NSRunningApplication? {
+        let front = NSWorkspace.shared.frontmostApplication
+        return front == .current ? lastExternalApp : front
+    }
+
+    // MARK: - Peeking
+
+    /// Temporarily hides the overlay. Call `endPeek` with the returned token to restore it.
+    func beginPeek(_ scope: PeekScope) -> UUID {
+        let token = UUID()
+        peeks[token] = scope
+        tick()
+        return token
+    }
+
+    func endPeek(_ token: UUID) {
+        guard peeks.removeValue(forKey: token) != nil else { return }
+        tick()
+    }
+
+    private func isPeeked(_ display: UInt32) -> Bool {
+        peeks.values.contains { $0.contains(display) }
+    }
+
+    // MARK: - Main loop
+
+    private func startLoop() {
+        loopTask = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                guard let self else { return }
+                self.tick()
+                try? await Task.sleep(for: self.pollInterval)
+            }
+        }
+    }
+
+    private var pollInterval: Duration {
+        if status != .on { return .milliseconds(250) }
+        // While dragging or resizing, track at display rate.
+        if NSEvent.pressedMouseButtons & 1 != 0 { return .milliseconds(16) }
+        return .milliseconds(60)
+    }
+
+    func tick() {
+        let settings = prefs.settings
+        let screens = NSScreen.screens
+        let front = NSWorkspace.shared.frontmostApplication
+
+        guard toggleState.isAnyEnabled(among: screens.map(\.displayID)) else {
+            setStatus(.off)
+            hideAll()
+            return
+        }
+        if let front, front != .current, let bundleID = front.bundleIdentifier,
+           settings.ignoredApps.contains(bundleID) {
+            setStatus(.paused(appName: front.localizedName ?? bundleID))
+            hideAll()
+            return
+        }
+        setStatus(.on)
+
+        let allWindows = WindowServer.windows()
+        let overlayIDs = Set(overlays.values.map { UInt32($0.windowNumber) })
+        let windows = allWindows.filter { !overlayIDs.contains($0.id) }
+
+        var sharpBundles = Set(settings.ignoredApps)
+        sharpBundles.insert(Self.stageManagerBundleID)
+        if let bundleID = front?.bundleIdentifier {
+            // Includes the front app itself, so every window of a grouped app stays sharp.
+            sharpBundles.formUnion(settings.groupMates(of: bundleID))
+        }
+        var sharpPIDs = AppCatalog.pids(for: sharpBundles)
+        if settings.appWideFocus, let pid = front?.processIdentifier {
+            sharpPIDs.insert(pid)
+        }
+
+        let spaces = WindowServer.spaces(screens)
+        let layouts = FocusLayout.compute(
+            windows: windows,
+            screens: screens.map(\.screenInfo),
+            frontPID: front?.processIdentifier,
+            sharpPIDs: sharpPIDs,
+            mode: settings.highlightMode,
+            fullScreenDisplays: spaces?.fullScreenDisplays ?? []
+        )
+
+        for screen in screens {
+            let display = screen.displayID
+            guard toggleState.isEnabled(display), !isPeeked(display) else {
+                // Hide this display's overlays in every Space, not just the current one.
+                for (key, overlay) in overlays where key.display == display {
+                    overlay.hide(fade: settings.fadeDuration)
+                }
+                continue
+            }
+            let key = OverlayKey(display: display, space: spaces?.current[display]?.id ?? 0)
+            let layout = layouts[display] ?? ScreenLayout(anchor: nil, holes: [])
+            guard !layout.isFullScreen else {
+                overlays[key]?.hide(fade: settings.fadeDuration)
+                continue
+            }
+            let overlay = overlays[key] ?? makeOverlay(for: screen, key: key)
+            overlay.backdropView.setHoles(layout.holes.map { localRect($0, on: screen) })
+            order(overlay, below: layout.anchor, windows: allWindows, overlayIDs: overlayIDs)
+            overlay.show(fade: settings.fadeDuration)
+        }
+    }
+
+    private func setStatus(_ newStatus: Status) {
+        if status != newStatus { status = newStatus }
+    }
+
+    private func hideAll() {
+        for overlay in overlays.values {
+            overlay.hide(fade: prefs.settings.fadeDuration)
+        }
+    }
+
+    /// Puts `overlay` directly beneath `anchor` (or above every normal window when there's
+    /// no anchor), skipping the call when it's already there.
+    private func order(_ overlay: OverlayWindow, below anchor: UInt32?, windows: [WindowInfo], overlayIDs: Set<UInt32>) {
+        let ownID = UInt32(overlay.windowNumber)
+        let ownIndex = windows.firstIndex { $0.id == ownID }
+
+        if let anchor {
+            if let ownIndex, let anchorIndex = windows.firstIndex(where: { $0.id == anchor }), ownIndex > anchorIndex,
+               windows[(anchorIndex + 1)..<ownIndex].allSatisfy({ overlayIDs.contains($0.id) }) {
+                return
+            }
+            overlay.order(.below, relativeTo: Int(anchor))
+        } else {
+            if let ownIndex,
+               !windows[..<ownIndex].contains(where: { $0.layer == 0 && !overlayIDs.contains($0.id) }) {
+                return
+            }
+            overlay.orderFrontRegardless()
+        }
+    }
+
+    /// Converts a global CoreGraphics rect to the overlay view's coordinates on `screen`.
+    private func localRect(_ rect: CGRect, on screen: NSScreen) -> CGRect {
+        CGRect(
+            x: rect.minX - screen.frame.minX,
+            y: NSScreen.primaryHeight - rect.maxY - screen.frame.minY,
+            width: rect.width,
+            height: rect.height
+        )
+    }
+
+    // MARK: - Overlays and appearance
+
+    /// Overlays are created lazily, the first time each Space is shown on each display.
+    func rebuildOverlays() {
+        for overlay in overlays.values {
+            overlay.orderOut(nil)
+            overlay.close()
+        }
+        overlays = [:]
+        tick()
+    }
+
+    private func makeOverlay(for screen: NSScreen, key: OverlayKey) -> OverlayWindow {
+        let overlay = OverlayWindow(screen: screen, spaceID: key.space, joinsAllSpaces: key.space == 0)
+        overlay.backdropView.apply(style: currentStyle)
+        overlay.setOpacity(prefs.settings.opacity)
+        overlays[key] = overlay
+        return overlay
+    }
+
+    /// Closes overlays belonging to Spaces that no longer exist.
+    private func discardRemovedSpaces() {
+        guard let all = WindowServer.spaces(NSScreen.screens)?.all, !all.isEmpty else { return }
+        for (key, overlay) in overlays where key.space != 0 && !all.contains(key.space) {
+            overlay.orderOut(nil)
+            overlay.close()
+            overlays[key] = nil
+        }
+    }
+
+    private var currentStyle: OverlayStyle {
+        let settings = prefs.settings
+        return OverlayStyle(
+            blurEnabled: settings.blurEnabled,
+            blurRadius: settings.blurRadius,
+            tint: prefs.tintColor,
+            tintStrength: settings.tintStrength,
+            grain: settings.grain,
+            monochrome: settings.monochrome
+        )
+    }
+
+    func applyStyle() {
+        let style = currentStyle
+        for overlay in overlays.values {
+            overlay.backdropView.apply(style: style)
+            overlay.setOpacity(prefs.settings.opacity)
+        }
+    }
+
+    private func observeSystem() {
+        let center = NSWorkspace.shared.notificationCenter
+
+        observers.append(center.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                if let front = NSWorkspace.shared.frontmostApplication, front != .current {
+                    self.lastExternalApp = front
+                }
+                self.tick()
+            }
+        })
+
+        observers.append(center.addObserver(
+            forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.discardRemovedSpaces()
+                self?.tick()
+            }
+        })
+        observers.append(center.addObserver(
+            forName: NSWorkspace.didTerminateApplicationNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.tick() }
+        })
+
+        // Display layout changes, sleep/wake and unlocking can all invalidate overlay windows.
+        let rebuildNames: [(NotificationCenter, Notification.Name)] = [
+            (NotificationCenter.default, NSApplication.didChangeScreenParametersNotification),
+            (center, NSWorkspace.didWakeNotification),
+            (center, NSWorkspace.screensDidWakeNotification),
+            (center, NSWorkspace.sessionDidBecomeActiveNotification),
+        ]
+        for (notificationCenter, name) in rebuildNames {
+            observers.append(notificationCenter.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.scheduleRebuild() }
+            })
+        }
+        observers.append(DistributedNotificationCenter.default().addObserver(
+            forName: Notification.Name("com.apple.screenIsUnlocked"), object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.scheduleRebuild() }
+        })
+    }
+
+    private var rebuildTask: Task<Void, Never>?
+
+    /// Rebuilds shortly after the event, once macOS has settled the new display layout.
+    private func scheduleRebuild() {
+        rebuildTask?.cancel()
+        rebuildTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(400))
+            guard !Task.isCancelled else { return }
+            self?.rebuildOverlays()
+        }
+    }
+}
