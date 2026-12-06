@@ -18,14 +18,15 @@ enum ScreenshotRenderer {
         settings.peekCorners = [.bottomRight]
         let prefs = Preferences(unsaved: settings)
         let engine = FocusEngine(prefs: prefs, live: false)
+        let updater = Updater(prefs: prefs) // never started, so it stays offline
 
         for appearance in [NSAppearance.Name.aqua, .darkAqua] {
             let suffix = appearance == .aqua ? "light" : "dark"
             for tab in SettingsTab.allCases where tab != .about {
                 let navigation = SettingsNavigation()
                 navigation.tab = tab
-                let view = SettingsView(prefs: prefs, engine: engine, navigation: navigation)
-                let image = renderWindow(view, size: NSSize(width: 760, height: tab == .controls ? 700 : 560), appearance: appearance)
+                let view = SettingsView(prefs: prefs, engine: engine, updater: updater, navigation: navigation)
+                let image = renderWindow(view, size: NSSize(width: 760, height: tab == .controls || tab == .general ? 700 : 560), appearance: appearance)
                 write(image, to: outputFolder.appendingPathComponent("settings-\(tab.rawValue)-\(suffix).png"))
             }
 
@@ -33,7 +34,7 @@ enum ScreenshotRenderer {
                 ignoreTarget: ("Safari", "com.apple.Safari"),
                 displays: [.init(id: 1, name: "Built-in Retina Display"), .init(id: 2, name: "Studio Display")]
             )
-            let panel = MenuPanel(engine: engine, prefs: prefs, context: context) { _ in }
+            let panel = MenuPanel(engine: engine, prefs: prefs, updater: updater, context: context) { _ in }
                 .background(Color(nsColor: .windowBackgroundColor), in: RoundedRectangle(cornerRadius: 18))
             let image = renderView(panel, appearance: appearance)
             write(image, to: outputFolder.appendingPathComponent("menu-panel-\(suffix).png"))

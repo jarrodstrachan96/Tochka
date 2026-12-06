@@ -12,10 +12,10 @@ final class StatusItemController: NSObject {
     private let panel: MenuPanelController
     private var cancellables: Set<AnyCancellable> = []
 
-    init(engine: FocusEngine, prefs: Preferences, openSettings: @escaping (SettingsTab) -> Void) {
+    init(engine: FocusEngine, prefs: Preferences, updater: Updater, openSettings: @escaping (SettingsTab) -> Void) {
         self.engine = engine
         self.prefs = prefs
-        panel = MenuPanelController(engine: engine, prefs: prefs, openSettings: openSettings)
+        panel = MenuPanelController(engine: engine, prefs: prefs, updater: updater, openSettings: openSettings)
         super.init()
 
         if let button = item.button {

@@ -47,7 +47,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     private let window: NSWindow
     private let navigation = SettingsNavigation()
 
-    init(prefs: Preferences, engine: FocusEngine) {
+    init(prefs: Preferences, engine: FocusEngine, updater: Updater) {
         // The window owns its size and SwiftUI just fills it; letting SwiftUI size the
         // window (NSHostingController sizing) can cause layout loops.
         let frame = NSRect(x: 0, y: 0, width: 760, height: 620)
@@ -57,7 +57,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
             backing: .buffered,
             defer: false
         )
-        let host = NSHostingView(rootView: SettingsView(prefs: prefs, engine: engine, navigation: navigation))
+        let host = NSHostingView(rootView: SettingsView(prefs: prefs, engine: engine, updater: updater, navigation: navigation))
         host.sizingOptions = []
         host.autoresizingMask = [.width, .height]
         host.frame = frame

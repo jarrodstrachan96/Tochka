@@ -315,3 +315,52 @@ func totalArea(_ rects: [CGRect]) -> CGFloat {
         #expect(settings.groupMates(of: "safari").isEmpty)
     }
 }
+
+@Suite struct UpdateTests {
+    @Test func versionsCompareNumerically() {
+        #expect(AppVersion("0.10.0")! > AppVersion("0.9.3")!)
+        #expect(AppVersion("v1.2")! == AppVersion("1.2.0")!)
+        #expect(AppVersion("1.2.0-beta")! == AppVersion("1.2.0")!)
+        #expect(AppVersion("0.1.0")! < AppVersion("0.1.1")!)
+        #expect(AppVersion("latest") == nil)
+        #expect(AppVersion("v0.2.0")?.description == "0.2.0")
+    }
+
+    private func json(tag: String, assets: [(String, Int)]) -> Data {
+        let list = assets.map {
+            #"{"name": "\#($0.0)", "size": \#($0.1), "browser_download_url": "https://github.com/o/r/releases/download/\#(tag)/\#($0.0)"}"#
+        }.joined(separator: ",")
+        return Data(#"""
+        {"tag_name": "\#(tag)", "name": "", "body": "Fixes", "html_url": "https://github.com/o/r/releases/tag/\#(tag)",
+         "assets": [\#(list)]}
+        """#.utf8)
+    }
+
+    @Test func parsesLatestReleaseAndPicksAppArchive() throws {
+        let release = try Release.fromGitHubJSON(json(tag: "v0.2.0", assets: [("notes.txt", 10), ("Tochka-0.2.0.zip", 2048)]))
+        #expect(release.version == AppVersion("0.2.0")!)
+        #expect(release.title == "Tochka 0.2.0")
+        #expect(release.notes == "Fixes")
+        #expect(release.archiveURL.lastPathComponent == "Tochka-0.2.0.zip")
+        #expect(release.archiveSize == 2048)
+    }
+
+    @Test func releaseWithoutArchiveIsRejected() {
+        #expect(throws: Release.DecodeError.noAppArchive("v0.2.0")) {
+            try Release.fromGitHubJSON(json(tag: "v0.2.0", assets: [("Source.tar.gz", 10)]))
+        }
+    }
+
+    @Test func dailyScheduleIsDueAfterADay() {
+        let now = Date()
+        #expect(UpdateSchedule.isDue(lastCheck: nil, now: now))
+        #expect(!UpdateSchedule.isDue(lastCheck: now.addingTimeInterval(-3600), now: now))
+        #expect(UpdateSchedule.isDue(lastCheck: now.addingTimeInterval(-25 * 3600), now: now))
+    }
+
+    @Test func autoUpdateIsOffByDefaultAndForOlderSettings() throws {
+        #expect(AppSettings().autoUpdate == false)
+        let decoded = try JSONDecoder().decode(AppSettings.self, from: Data(#"{"startEnabled": true}"#.utf8))
+        #expect(decoded.autoUpdate == false)
+    }
+}

@@ -203,6 +203,9 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var startEnabled = true
     public var highlightMode: HighlightMode = .perScreen
     public var menuBarClick: MenuBarClickAction = .toggleFocus
+    /// Check GitHub daily and install new releases automatically. Off by default, so
+    /// Tochka never goes online unless asked to.
+    public var autoUpdate = false
 
     // Appearance
     public var blurEnabled = true
@@ -236,7 +239,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public init() {}
 
     enum CodingKeys: String, CodingKey {
-        case startEnabled, highlightMode, menuBarClick
+        case startEnabled, highlightMode, menuBarClick, autoUpdate
         case blurEnabled, blurRadius, tint, customTintHex, tintStrength, grain, monochrome, opacity, fadeDuration
         case ignoredApps, appWideFocus, appGroups
         case hotKeys, shakeToggle, shakeToggleDisplay, shakePeek, shakeSensitivity, gestureScope, peekCorners
@@ -252,6 +255,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         startEnabled = v(.startEnabled, d.startEnabled)
         highlightMode = v(.highlightMode, d.highlightMode)
         menuBarClick = v(.menuBarClick, d.menuBarClick)
+        autoUpdate = v(.autoUpdate, d.autoUpdate)
         blurEnabled = v(.blurEnabled, d.blurEnabled)
         blurRadius = v(.blurRadius, d.blurRadius)
         tint = v(.tint, d.tint)

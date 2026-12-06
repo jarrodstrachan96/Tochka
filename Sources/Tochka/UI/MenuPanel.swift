@@ -17,12 +17,14 @@ struct MenuPanelContext {
 struct MenuPanel: View {
     @ObservedObject var engine: FocusEngine
     @ObservedObject var prefs: Preferences
+    @ObservedObject var updater: Updater
     let context: MenuPanelContext
     let openSettings: (SettingsTab) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             header
+            updateBanner
 
             Text(statusDetail)
                 .font(.callout)
@@ -112,6 +114,39 @@ struct MenuPanel: View {
         .frame(width: 320)
     }
 
+    /// One-click update, shown once a check has found a newer version.
+    @ViewBuilder private var updateBanner: some View {
+        switch updater.state {
+        case .available(let release):
+            Card(padding: 10) {
+                HStack(spacing: 8) {
+                    IconTile(symbol: "arrow.down.circle.fill", color: .green)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("Version \(release.version) is available")
+                        Text("You have \(Updater.currentVersion)").font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 0)
+                    Button("Update") { Task { await updater.install(release) } }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                }
+            }
+        case .downloading(_, let progress):
+            Card(padding: 10) {
+                ProgressView(value: progress) { Text("Downloading update…").font(.callout) }
+            }
+        case .installing:
+            Card(padding: 10) {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text("Installing update…").font(.callout)
+                }
+            }
+        default:
+            EmptyView()
+        }
+    }
+
     private var header: some View {
         HStack(spacing: 10) {
             SymbolImage(name: headerSymbol, size: 15)
@@ -197,14 +232,16 @@ struct MenuPanel: View {
 final class MenuPanelController {
     private let engine: FocusEngine
     private let prefs: Preferences
+    private let updater: Updater
     private let openSettings: (SettingsTab) -> Void
     private var panel: MenuPanelWindow?
     private var clickMonitor: Any?
     private var closedAt: Date = .distantPast
 
-    init(engine: FocusEngine, prefs: Preferences, openSettings: @escaping (SettingsTab) -> Void) {
+    init(engine: FocusEngine, prefs: Preferences, updater: Updater, openSettings: @escaping (SettingsTab) -> Void) {
         self.engine = engine
         self.prefs = prefs
+        self.updater = updater
         self.openSettings = openSettings
     }
 
@@ -230,7 +267,7 @@ final class MenuPanelController {
             },
             displays: NSScreen.screens.map { .init(id: $0.displayID, name: $0.localizedName) }
         )
-        let view = MenuPanel(engine: engine, prefs: prefs, context: context) { [weak self] tab in
+        let view = MenuPanel(engine: engine, prefs: prefs, updater: updater, context: context) { [weak self] tab in
             self?.close()
             self?.openSettings(tab)
         }

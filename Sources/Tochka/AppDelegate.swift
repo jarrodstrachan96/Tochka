@@ -9,12 +9,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: StatusItemController!
     private var gestures: GestureMonitor!
     private var settingsWindow: SettingsWindowController!
+    private var updater: Updater!
     private var cancellables: Set<AnyCancellable> = []
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         engine = FocusEngine(prefs: prefs)
-        settingsWindow = SettingsWindowController(prefs: prefs, engine: engine)
-        statusItem = StatusItemController(engine: engine, prefs: prefs) { [weak self] tab in self?.settingsWindow.show(tab: tab) }
+        restoreFocusAfterUpdate()
+        updater = Updater(prefs: prefs)
+        updater.willRelaunch = { [weak self] in
+            guard let self else { return }
+            UserDefaults.standard.set(self.engine.isAnyEnabled, forKey: Self.resumeFocusKey)
+        }
+        updater.start()
+        settingsWindow = SettingsWindowController(prefs: prefs, engine: engine, updater: updater)
+        statusItem = StatusItemController(engine: engine, prefs: prefs, updater: updater) { [weak self] tab in self?.settingsWindow.show(tab: tab) }
         gestures = GestureMonitor(engine: engine, prefs: prefs)
         gestures.start()
 
@@ -45,6 +53,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc func openSettings() {
         settingsWindow.show()
+    }
+
+    @objc func checkForUpdates() {
+        settingsWindow.show(tab: .general)
+        Task { await updater.check() }
+    }
+
+    private static let resumeFocusKey = "updates.resumeFocus"
+
+    /// After an update relaunch, put focus back the way it was rather than using the
+    /// "turn focus on when Tochka starts" setting.
+    private func restoreFocusAfterUpdate() {
+        let defaults = UserDefaults.standard
+        guard defaults.object(forKey: Self.resumeFocusKey) != nil else { return }
+        engine.setEnabled(defaults.bool(forKey: Self.resumeFocusKey))
+        defaults.removeObject(forKey: Self.resumeFocusKey)
     }
 
     private func registerHotKeys() {
@@ -80,6 +104,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let appItem = NSMenuItem()
         let appMenu = NSMenu()
         appMenu.addItem(withTitle: "About Tochka", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        appMenu.addItem(withTitle: "Check for Updates…", action: #selector(AppDelegate.checkForUpdates), keyEquivalent: "")
         appMenu.addItem(.separator())
         appMenu.addItem(withTitle: "Settings…", action: #selector(AppDelegate.openSettings), keyEquivalent: ",")
         appMenu.addItem(.separator())

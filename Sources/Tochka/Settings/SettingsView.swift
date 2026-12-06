@@ -6,6 +6,7 @@ import TochkaCore
 struct SettingsView: View {
     @ObservedObject var prefs: Preferences
     @ObservedObject var engine: FocusEngine
+    @ObservedObject var updater: Updater
     @ObservedObject var navigation: SettingsNavigation
 
     var body: some View {
@@ -31,7 +32,7 @@ struct SettingsView: View {
 
             Group {
                 switch navigation.tab {
-                case .general: GeneralSettings(prefs: prefs, engine: engine)
+                case .general: GeneralSettings(prefs: prefs, engine: engine, updater: updater)
                 case .appearance: AppearanceSettings(prefs: prefs)
                 case .rules: RulesSettings(prefs: prefs)
                 case .controls: ControlsSettings(prefs: prefs)
@@ -60,6 +61,7 @@ private func percent(_ value: Double) -> String {
 private struct GeneralSettings: View {
     @ObservedObject var prefs: Preferences
     @ObservedObject var engine: FocusEngine
+    @ObservedObject var updater: Updater
     @StateObject private var confirmingReset = Flag()
 
     var body: some View {
@@ -112,6 +114,8 @@ private struct GeneralSettings: View {
                 }
             }
 
+            UpdatesSection(prefs: prefs, updater: updater)
+
             Section {
                 SettingRow(symbol: "arrow.counterclockwise", color: .red, title: "Reset all settings",
                            subtitle: "Appearance, rules, app groups and shortcuts go back to their defaults") {
@@ -123,6 +127,83 @@ private struct GeneralSettings: View {
             }
         }
         .formStyle(.grouped)
+    }
+}
+
+/// Automatic updates (off by default), a manual check, and one-click install.
+private struct UpdatesSection: View {
+    @ObservedObject var prefs: Preferences
+    @ObservedObject var updater: Updater
+
+    var body: some View {
+        Section {
+            SettingRow(symbol: "arrow.triangle.2.circlepath", color: .green, title: "Update automatically",
+                       subtitle: "Checks GitHub once a day and installs new versions in the background") {
+                RowSwitch(isOn: $prefs.settings.autoUpdate)
+            }
+            statusRow
+        } header: {
+            Text("Updates")
+        } footer: {
+            if case .available(let release) = updater.state, !release.notes.isEmpty {
+                Text(release.notes)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(6)
+            }
+        }
+    }
+
+    private var current: String { Updater.currentVersion.description }
+
+    @ViewBuilder private var statusRow: some View {
+        switch updater.state {
+        case .idle:
+            SettingRow(symbol: "checkmark.seal.fill", color: .gray, title: "Version \(current)", subtitle: lastCheckedText) {
+                checkButton
+            }
+        case .checking:
+            SettingRow(symbol: "checkmark.seal.fill", color: .gray, title: "Checking for updates…", subtitle: "Version \(current)") {
+                ProgressView().controlSize(.small)
+            }
+        case .upToDate:
+            SettingRow(symbol: "checkmark.seal.fill", color: .green, title: "Tochka is up to date",
+                       subtitle: "Version \(current) · \(lastCheckedText)") {
+                checkButton
+            }
+        case .available(let release):
+            SettingRow(symbol: "arrow.down.circle.fill", color: Brand.accent, title: "Version \(release.version) is available",
+                       subtitle: "You have \(current)") {
+                HStack(spacing: 8) {
+                    Button("Release Notes") { NSWorkspace.shared.open(release.pageURL) }
+                    Button("Update and Relaunch") { Task { await updater.install(release) } }
+                        .buttonStyle(.borderedProminent)
+                }
+            }
+        case .downloading(let release, let progress):
+            SettingRow(symbol: "arrow.down.circle.fill", color: Brand.accent, title: "Downloading \(release.version)…") {
+                ProgressView(value: progress).frame(width: 140)
+            }
+        case .installing(let release):
+            SettingRow(symbol: "arrow.down.circle.fill", color: Brand.accent, title: "Installing \(release.version)…",
+                       subtitle: "Tochka will relaunch in a moment") {
+                ProgressView().controlSize(.small)
+            }
+        case .failed(let message):
+            SettingRow(symbol: "exclamationmark.triangle.fill", color: .orange, title: "Couldn't update", subtitle: message) {
+                Button("Try Again") { Task { await updater.check() } }
+            }
+        }
+    }
+
+    private var checkButton: some View {
+        Button("Check Now") { Task { await updater.check() } }
+    }
+
+    private var lastCheckedText: String {
+        guard let date = updater.lastChecked else { return "Never checked" }
+        if Date().timeIntervalSince(date) < 60 { return "Checked just now" }
+        return "Checked " + RelativeDateTimeFormatter().localizedString(for: date, relativeTo: Date())
     }
 }
 
@@ -555,8 +636,8 @@ private struct AboutSettings: View {
             Section {
                 SettingRow(symbol: "lock.shield.fill", color: .green, title: "No special permissions",
                            subtitle: "Tochka doesn't need Screen Recording or Accessibility access. The blur is drawn by macOS itself.")
-                SettingRow(symbol: "chart.bar.xaxis", color: .gray, title: "Nothing leaves your Mac",
-                           subtitle: "No analytics, no network access.")
+                SettingRow(symbol: "chart.bar.xaxis", color: .gray, title: "No analytics",
+                           subtitle: "Tochka only goes online to check GitHub for updates: when you ask, or once a day if automatic updates are on.")
             }
         }
         .formStyle(.grouped)

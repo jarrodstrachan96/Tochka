@@ -100,6 +100,11 @@ Click the menu bar icon to toggle focus. Right-click it (or set clicking to open
 
 Tochka can also launch at login, start with focus on or off, and rebuilds its overlays after display changes, sleep and unlock.
 
+### One-click updates
+**Settings → General → Updates** has **Check Now**. When a new version is out, it's one click: **Update and Relaunch** downloads it, checks it's a genuine Tochka build of that version, swaps it in and relaunches, with focus left as it was. The menu bar panel shows the same **Update** button whenever an update has been found.
+
+Turn on **Update automatically** and Tochka checks once a day and installs new versions in the background. It's **off by default**.
+
 ## Install
 
 Tochka needs **macOS 26 Tahoe** or later. There's no download yet, so build it from source. Only the Xcode Command Line Tools are needed; you don't need the full Xcode app.
@@ -111,11 +116,13 @@ scripts/build-app.sh --install
 open ~/Applications/Tochka.app
 ```
 
-The first launch opens Settings. After that Tochka lives in the menu bar, and opening the app again brings Settings back.
+The first launch opens Settings. After that Tochka lives in the menu bar, and opening the app again brings Settings back. From then on, Tochka can update itself from this repository's [releases](https://github.com/jarrodstrachan96/Tochka/releases).
 
 ## Privacy
 
-Tochka asks for **no permissions**: no Screen Recording, no Accessibility, no Input Monitoring. It only reads window positions and which app owns each window, never their contents. It makes no network connections, and your settings stay in your local preferences.
+Tochka asks for **no permissions**: no Screen Recording, no Accessibility, no Input Monitoring. It only reads window positions and which app owns each window, never their contents. There are no analytics, and your settings stay in your local preferences.
+
+The only time Tochka goes online is to check for updates: when you click **Check Now**, or once a day if you've turned on automatic updates (off by default). The check is one request to GitHub's releases API. The download, if you choose to install, comes from the same release.
 
 ## How it works
 
@@ -123,6 +130,7 @@ Tochka asks for **no permissions**: no Screen Recording, no Accessibility, no In
 - Each display has a click-through `OverlayWindow` at the normal window level, ordered directly below the window that should stay sharp (`order(.below, relativeTo:)`), so that window, the Dock and the menu bar stay on top. Other sharp windows further down the stack (app-wide focus, app groups, ignored apps) are cut out of the overlay with an even-odd mask.
 - Each Space gets its own overlay per display, so switching Spaces slides the blur in with that Space's windows instead of rearranging it afterwards. Fullscreen Spaces are left unblurred. Both rely on the private `CGSCopyManagedDisplaySpaces` call; without it, Tochka falls back to one overlay that joins every Space.
 - `BackdropView` blurs with the window server's backdrop layer, the same mechanism `NSVisualEffectView` uses. Driving it directly makes the radius and saturation adjustable. `CABackdropLayer` and `CAFilter` are private API, so they're looked up at runtime, with a plain `NSVisualEffectView` as the fallback.
+- `Updater` reads the latest release from the GitHub API, downloads the attached `Tochka-<version>.zip`, unpacks it with `ditto` next to the running app, checks the bundle identifier, version and code signature, swaps it in with `FileManager.replaceItemAt`, and relaunches once the old process has quit.
 - Global shortcuts use Carbon `RegisterEventHotKey`, and gestures use a global mouse-moved monitor. Neither needs Accessibility permission.
 - `TochkaCore` holds the pure logic (layout, rectangle maths, shake detection, display toggling, settings) and is unit tested.
 
@@ -133,7 +141,10 @@ scripts/build-app.sh            # release build → build/Tochka.app
 scripts/build-app.sh debug      # debug build
 scripts/test.sh                 # unit tests for TochkaCore
 scripts/readme-art.sh           # regenerate the images in docs/images
+scripts/release.sh 0.2.0        # tag, build, zip and publish a GitHub release
 ```
+
+The in-app updater installs the newest release that has a `Tochka-<version>.zip` attached, and `scripts/release.sh` produces exactly that. Releases need to be publicly readable, because the app checks without signing in to GitHub. To test the update flow locally, a debug build accepts `TOCHKA_UPDATE_FEED=<url of a JSON file shaped like GitHub's response>` and `TOCHKA_UPDATE_TEST_INSTALL=1` to install straight away.
 
 - The Command Line Tools ship the Swift Testing macro plugin in a folder SwiftPM doesn't search, so `scripts/test.sh` passes `-plugin-path`.
 - SwiftUI's `@State` and `@Entry` are macros whose plugin only ships with Xcode, so views keep local state in `ObservableObject`s via `@StateObject`, and environment keys are written out by hand.
@@ -145,4 +156,4 @@ The icon is a T and a blue point inside a focus ring. Accent blue is `#3D6BFF`, 
 
 ## Roadmap
 
-Ideas not in v1: a URL scheme and Shortcuts actions, auto-hiding the Dock and menu bar while focused, switchable presets, and signed releases with auto-update.
+Ideas for later: a URL scheme and Shortcuts actions, auto-hiding the Dock and menu bar while focused, switchable presets, and Developer ID signing with notarisation.
