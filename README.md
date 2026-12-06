@@ -1,57 +1,148 @@
-# Tochka
+<p align="center">
+  <img src="docs/images/banner.png" alt="Tochka: blur everything except the window you're working in" width="880">
+</p>
 
-A native macOS menu bar app that blurs every window except the one you're working in.
+<p align="center">
+  <a href="#just-shake-it">Controls</a> ·
+  <a href="#features">Features</a> ·
+  <a href="#install">Install</a> ·
+  <a href="#privacy">Privacy</a> ·
+  <a href="#how-it-works">How it works</a>
+</p>
 
-Requires macOS 26 or later. No Screen Recording or Accessibility permission is needed.
+**Tochka** (Russian *точка*, "point") is a small menu bar app for macOS that keeps your attention on one thing. Every window behind the one you're using fades into a soft blur, so chat, mail and the other twelve tabs stop competing for your eyes. Click a blurred window and it comes into focus while everything else steps back.
 
-## Build and run
+<p align="center">
+  <img src="docs/images/demo.gif" alt="Shaking the pointer turns the blur on, clicking another window moves focus to it, and Shift plus a shake peeks under the blur" width="800">
+</p>
 
-Only the Xcode Command Line Tools are needed (Swift 6).
+## Just shake it
+
+The easiest way to use Tochka is a quick wiggle of the mouse or trackpad. There are no keys to remember, and it works whichever app is in front.
+
+| Gesture | What it does |
+| --- | --- |
+| **Shake the pointer** | Turn focus on or off on every display |
+| <kbd>⌥ Option</kbd> + shake | Turn focus on or off on just the display you shake on |
+| <kbd>⇧ Shift</kbd> + shake | Peek: hide the blur for two seconds, or for as long as you hold <kbd>⇧</kbd> |
+
+Each gesture can be turned off or moved to a different modifier (<kbd>⇧</kbd> <kbd>⌃</kbd> <kbd>⌥</kbd> <kbd>⌘</kbd>, or none), and the shake sensitivity is adjustable. You can also peek by resting the pointer in a screen corner you choose.
+
+### Keyboard shortcuts
+
+If you prefer keys, these are the defaults. Every shortcut can be re-recorded or removed in **Settings → Controls**.
+
+| Default | Action |
+| --- | --- |
+| <kbd>⌃</kbd> <kbd>⌥</kbd> <kbd>⌘</kbd> <kbd>F</kbd> | Toggle focus |
+| <kbd>⌃</kbd> <kbd>⌥</kbd> <kbd>⌘</kbd> <kbd>D</kbd> | Toggle focus on the pointer's display |
+| <kbd>⌃</kbd> <kbd>⌥</kbd> <kbd>⌘</kbd> <kbd>E</kbd> | Ignore or unignore the front app |
+| <kbd>⌃</kbd> <kbd>⌥</kbd> <kbd>⌘</kbd> <kbd>,</kbd> | Open Settings |
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/settings-controls-dark.png">
+    <img src="docs/images/settings-controls-light.png" alt="Controls settings: shake gestures with modifier pickers, then customisable keyboard shortcuts" width="760">
+  </picture>
+</p>
+
+## Features
+
+<p align="center">
+  <img src="docs/images/before-after.png" alt="The same desktop without Tochka, and with everything except the code editor blurred" width="800">
+  <br><sub>Illustration. In the app, the blur comes from the window server itself, so it stays live as windows move and update.</sub>
+</p>
+
+### Focus that follows you
+- Everything behind the active window is blurred, and the menu bar and Dock stay sharp.
+- **Each display keeps its own top window sharp**, or switch to **only the active window** and blur every other display completely.
+- Turn displays on or off individually from the menu bar.
+- Each Space has its own blur, so switching desktops doesn't make it jump around. Fullscreen apps and videos are never blurred.
+
+### Make it yours
+- Blur strength, or turn blur off for a classic dimmed look.
+- Tint presets (dark, light, warm, cool), your system accent colour, or any custom colour, with adjustable strength.
+- Black & white, film grain, overlay opacity and fade speed.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/settings-appearance-dark.png">
+    <img src="docs/images/settings-appearance-light.png" alt="Appearance settings: blur strength, tint, black and white, grain and opacity" width="760">
+  </picture>
+</p>
+
+### Rules for the apps you use together
+- **Never blur** list: those apps are always sharp, and Tochka pauses while one is in front. Finder is on it by default, so clicking the desktop reveals it.
+- **Keep the whole app sharp** instead of only its front window.
+- **App groups** stay sharp together, such as an editor and a terminal, or a browser and your notes.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/settings-rules-dark.png">
+    <img src="docs/images/settings-rules-light.png" alt="Rules settings: never-blur apps and an app group" width="760">
+  </picture>
+</p>
+
+### Everything from the menu bar
+Click the menu bar icon to toggle focus. Right-click it (or set clicking to open it) for a panel with per-display switches, blur and dim sliders, and a one-click button to ignore the front app.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/menu-panel-dark.png">
+    <img src="docs/images/menu-panel-light.png" alt="The menu bar panel" width="380">
+  </picture>
+  &nbsp;&nbsp;
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/settings-general-dark.png">
+    <img src="docs/images/settings-general-light.png" alt="General settings" width="440">
+  </picture>
+</p>
+
+Tochka can also launch at login, start with focus on or off, and rebuilds its overlays after display changes, sleep and unlock.
+
+## Install
+
+Tochka needs **macOS 26 Tahoe** or later. There's no download yet, so build it from source. Only the Xcode Command Line Tools are needed; you don't need the full Xcode app.
+
+```bash
+git clone https://github.com/jarrodstrachan96/Tochka.git
+cd Tochka
+scripts/build-app.sh --install
+open ~/Applications/Tochka.app
+```
+
+The first launch opens Settings. After that Tochka lives in the menu bar, and opening the app again brings Settings back.
+
+## Privacy
+
+Tochka asks for **no permissions**: no Screen Recording, no Accessibility, no Input Monitoring. It only reads window positions and which app owns each window, never their contents. It makes no network connections, and your settings stay in your local preferences.
+
+## How it works
+
+- `FocusEngine` polls the window list with `CGWindowListCopyWindowInfo`, which only reads window geometry and owner IDs, so it needs no permission. It polls every 60 ms, every 16 ms while a mouse button is held (so dragged windows are tracked smoothly), and every 250 ms while focus is off.
+- Each display has a click-through `OverlayWindow` at the normal window level, ordered directly below the window that should stay sharp (`order(.below, relativeTo:)`), so that window, the Dock and the menu bar stay on top. Other sharp windows further down the stack (app-wide focus, app groups, ignored apps) are cut out of the overlay with an even-odd mask.
+- Each Space gets its own overlay per display, so switching Spaces slides the blur in with that Space's windows instead of rearranging it afterwards. Fullscreen Spaces are left unblurred. Both rely on the private `CGSCopyManagedDisplaySpaces` call; without it, Tochka falls back to one overlay that joins every Space.
+- `BackdropView` blurs with the window server's backdrop layer, the same mechanism `NSVisualEffectView` uses. Driving it directly makes the radius and saturation adjustable. `CABackdropLayer` and `CAFilter` are private API, so they're looked up at runtime, with a plain `NSVisualEffectView` as the fallback.
+- Global shortcuts use Carbon `RegisterEventHotKey`, and gestures use a global mouse-moved monitor. Neither needs Accessibility permission.
+- `TochkaCore` holds the pure logic (layout, rectangle maths, shake detection, display toggling, settings) and is unit tested.
+
+## Development
 
 ```bash
 scripts/build-app.sh            # release build → build/Tochka.app
 scripts/build-app.sh debug      # debug build
-scripts/build-app.sh --install  # also copies to ~/Applications
-open build/Tochka.app
 scripts/test.sh                 # unit tests for TochkaCore
+scripts/readme-art.sh           # regenerate the images in docs/images
 ```
 
-The first launch opens Settings. After that, Tochka lives in the menu bar. Opening the app again also opens Settings.
+- The Command Line Tools ship the Swift Testing macro plugin in a folder SwiftPM doesn't search, so `scripts/test.sh` passes `-plugin-path`.
+- SwiftUI's `@State` and `@Entry` are macros whose plugin only ships with Xcode, so views keep local state in `ObservableObject`s via `@StateObject`, and environment keys are written out by hand.
+- The README screenshots are rendered from the real SwiftUI views by a debug-only mode (`TOCHKA_RENDER_SCREENSHOTS=<folder>`). It uses demo settings in memory and draws the switches itself, because macOS draws a background app's switches in their inactive grey. The banner and desktop scenes are drawn by `scripts/readme-art.swift`.
 
-## Features (v1)
+## Brand
 
-- **Focus blur:** everything behind the active window is blurred. Clicking a blurred window brings it into focus.
-- **Look:** blur strength (or blur off for a dimmed look), tint (presets, system accent, custom), tint strength, black & white, grain, overlay opacity, fade duration.
-- **Rules:** apps that are never blurred (Finder by default, so clicking the desktop reveals it); keep all windows of the front app sharp; app groups that stay sharp together.
-- **Controls:** rebindable global shortcuts (defaults below); shake the pointer to toggle every display, shake while holding ⌥ to toggle just that display, shake while holding ⇧ to peek (all three modifiers can be changed); peek from chosen screen corners.
-- **Displays:** keep the top window on each display sharp, or only the active window. Displays can be turned on or off individually. Peeks can reveal all displays or only the one under the pointer. Overlays are rebuilt after display changes, sleep/wake and unlock.
-- **System:** launch at login; the menu bar click can toggle focus or show the menu.
+The icon is a T and a blue point inside a focus ring. Accent blue is `#3D6BFF`, ink is `#15171C` and the light tile is `#FAF9F6`. `Resources/AppIcon.icns` and the template `Resources/MenuBarIcon.pdf` come from the icon pack in [`Design/Icon`](Design/Icon), which also has the source SVGs and the dark and blue variants.
 
-| Shortcut | Action |
-| --- | --- |
-| ⌃⌥⌘F | Toggle focus |
-| ⌃⌥⌘D | Toggle focus on the pointer's display |
-| ⌃⌥⌘E | Ignore / unignore the front app |
-| ⌃⌥⌘, | Open settings |
+## Roadmap
 
-## How it works
-
-- `FocusEngine` polls the window list with `CGWindowListCopyWindowInfo`. This only reads window geometry and owner PIDs, so it needs no permission. It polls every 60 ms, every 16 ms while a mouse button is held, and every 250 ms while focus is off.
-- Each display has one click-through `OverlayWindow` at the normal window level. It is ordered directly below the window that should stay sharp (`order(.below, relativeTo:)`), so that window, the Dock and the menu bar stay on top. Other sharp windows further down the stack (app-wide focus, app groups, ignored apps) are cut out of the overlay with an even-odd mask.
-- Each Space gets its own overlay per display, so switching Spaces slides the blur in with that Space's windows instead of rearranging it afterwards. Fullscreen Spaces (videos, fullscreen apps) are left unblurred. Both rely on the private `CGSCopyManagedDisplaySpaces` call; without it, Tochka falls back to one overlay that joins every Space.
-- `BackdropView` blurs using the window server's backdrop layer, the same mechanism `NSVisualEffectView` uses. Driving it directly makes the blur radius and saturation adjustable. `CABackdropLayer` and `CAFilter` are private API, so they're looked up at runtime, and the app falls back to a plain `NSVisualEffectView` if they're missing.
-- Global shortcuts use Carbon `RegisterEventHotKey`, and gestures use a global mouse-moved monitor. Neither needs Accessibility permission.
-- `TochkaCore` holds the pure logic (layout, rectangle maths, shake detection, display toggling, settings), which is unit tested.
-
-## Icons
-
-`Resources/AppIcon.icns` (app icon) and `Resources/MenuBarIcon.pdf` (template menu bar icon) come from the icon pack in `Design/Icon`, which also has the source SVGs and the dark and blue variants. The accent blue is `#3D6BFF`.
-
-## Toolchain notes
-
-- The Command Line Tools ship the Swift Testing macro plugin in a subfolder that SwiftPM doesn't search, so `scripts/test.sh` passes `-plugin-path`.
-- SwiftUI's `@State` is a macro whose plugin only ships with Xcode, so views keep local state in `ObservableObject`s via `@StateObject` instead.
-
-## Not in v1
-
-URL scheme / Shortcuts automation, auto-hiding the Dock and menu bar, switchable presets, licensing and auto-update.
+Ideas not in v1: a URL scheme and Shortcuts actions, auto-hiding the Dock and menu bar while focused, switchable presets, and signed releases with auto-update.

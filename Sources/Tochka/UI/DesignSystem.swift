@@ -127,12 +127,51 @@ struct SliderRow: View {
 struct RowSwitch: View {
     @Binding var isOn: Bool
     var small = false
+    @Environment(\.isRenderingScreenshot) private var isRenderingScreenshot
 
     var body: some View {
-        Toggle("", isOn: $isOn)
-            .toggleStyle(.switch)
-            .labelsHidden()
-            .controlSize(small ? .small : .regular)
+        if isRenderingScreenshot {
+            ScreenshotSwitch(isOn: isOn, small: small)
+        } else {
+            Toggle("", isOn: $isOn)
+                .toggleStyle(.switch)
+                .labelsHidden()
+                .controlSize(small ? .small : .regular)
+        }
+    }
+}
+
+private struct RenderingScreenshotKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    /// Set while rendering README screenshots from a background process, where macOS
+    /// draws switches in their inactive grey (see ScreenshotRenderer).
+    var isRenderingScreenshot: Bool {
+        get { self[RenderingScreenshotKey.self] }
+        set { self[RenderingScreenshotKey.self] = newValue }
+    }
+}
+
+/// A drawn stand-in with the system switch's size and shape, in its active colours.
+private struct ScreenshotSwitch: View {
+    let isOn: Bool
+    let small: Bool
+
+    var body: some View {
+        let size = small ? CGSize(width: 44, height: 20) : CGSize(width: 54, height: 24)
+        let knob = small ? CGSize(width: 26, height: 16) : CGSize(width: 32, height: 20)
+        Capsule()
+            .fill(isOn ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(Color.primary.opacity(0.12)))
+            .frame(width: size.width, height: size.height)
+            .overlay(alignment: isOn ? .trailing : .leading) {
+                Capsule()
+                    .fill(.white)
+                    .shadow(color: .black.opacity(0.18), radius: 1, y: 0.5)
+                    .frame(width: knob.width, height: knob.height)
+                    .padding(.horizontal, 2)
+            }
     }
 }
 

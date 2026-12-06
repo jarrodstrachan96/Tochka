@@ -49,10 +49,16 @@ final class FocusEngine: ObservableObject {
 
     private static let stageManagerBundleID = "com.apple.WindowManager"
 
-    init(prefs: Preferences) {
+    /// `live: false` makes an inert engine that reports focus as on but never shows
+    /// overlays or watches the system (used to render screenshots).
+    init(prefs: Preferences, live: Bool = true) {
         self.prefs = prefs
-        toggleState.setAll(prefs.settings.startEnabled)
+        toggleState.setAll(live ? prefs.settings.startEnabled : true)
         lastExternalApp = NSWorkspace.shared.frontmostApplication.flatMap { $0 == .current ? nil : $0 }
+        guard live else {
+            status = .on
+            return
+        }
 
         rebuildOverlays()
         observeSystem()

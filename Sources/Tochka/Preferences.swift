@@ -9,16 +9,26 @@ final class Preferences: ObservableObject {
 
     private static let key = "settings.v1"
 
+    /// False for throwaway instances (screenshot rendering) that must not touch saved settings.
+    private let persists: Bool
+
     @Published var settings: AppSettings {
         didSet {
-            guard settings != oldValue else { return }
+            guard persists, settings != oldValue else { return }
             if let data = try? JSONEncoder().encode(settings) {
                 UserDefaults.standard.set(data, forKey: Self.key)
             }
         }
     }
 
+    /// A copy that holds `settings` in memory only.
+    init(unsaved settings: AppSettings) {
+        persists = false
+        self.settings = settings
+    }
+
     private init() {
+        persists = true
         if let data = UserDefaults.standard.data(forKey: Self.key),
            let decoded = try? JSONDecoder().decode(AppSettings.self, from: data) {
             settings = decoded

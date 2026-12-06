@@ -374,14 +374,6 @@ private struct ControlsSettings: View {
 
     var body: some View {
         Form {
-            Section("Keyboard shortcuts") {
-                ForEach(HotKeyAction.allCases, id: \.self) { action in
-                    SettingRow(symbol: action.symbol, color: action.color, title: action.title) {
-                        ShortcutRecorder(combo: $prefs.settings.hotKeys[action])
-                    }
-                }
-            }
-
             Section {
                 SettingRow(symbol: "rectangle.3.group.fill", color: .green, title: "Toggle focus on all displays",
                            subtitle: shakeHint(prefs.settings.shakeToggle.modifier)) {
@@ -413,11 +405,26 @@ private struct ControlsSettings: View {
             } header: {
                 Text("Shake the pointer")
             } footer: {
+                Text("The quickest way to control Tochka: a quick wiggle of the mouse or trackpad, no keys to remember.")
+                    .font(.caption).foregroundStyle(.secondary)
                 if !prefs.settings.conflictingShakeModifiers.isEmpty {
                     Label("Two shake actions use the same modifier. Peek wins while focus is on, then one display, then all displays.",
                           systemImage: "exclamationmark.triangle.fill")
                         .font(.caption).foregroundStyle(.orange)
                 }
+            }
+
+            Section {
+                ForEach(HotKeyAction.allCases, id: \.self) { action in
+                    SettingRow(symbol: action.symbol, color: action.color, title: action.title) {
+                        ShortcutRecorder(combo: $prefs.settings.hotKeys[action])
+                    }
+                }
+            } header: {
+                Text("Keyboard shortcuts")
+            } footer: {
+                Text("Click a shortcut to record a new one, or use the bin to remove it.")
+                    .font(.caption).foregroundStyle(.secondary)
             }
 
             Section {

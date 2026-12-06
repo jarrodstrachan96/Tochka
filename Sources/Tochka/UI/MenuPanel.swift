@@ -162,10 +162,19 @@ struct MenuPanel: View {
     }
 
     private var statusDetail: String {
-        let shortcut = prefs.settings.hotKeys.toggleFocus.map { " Press \($0.display) to toggle." } ?? ""
+        let settings = prefs.settings
+        let toggleHint: String = if settings.shakeToggle.enabled {
+            settings.shakeToggle.modifier == .none
+                ? " Shake the pointer to toggle."
+                : " Hold \(settings.shakeToggle.modifier.title) and shake the pointer to toggle."
+        } else if let combo = settings.hotKeys.toggleFocus {
+            " Press \(combo.display) to toggle."
+        } else {
+            ""
+        }
         switch engine.status {
-        case .on: return "Everything except the window you're using is blurred." + shortcut
-        case .off: return "Turn on to blur background windows, or shake the pointer." + shortcut
+        case .on: return "Everything except the window you're using is blurred." + toggleHint
+        case .off: return "Turn on to blur background windows." + toggleHint
         case .paused(let name): return "\(name) is on the never-blur list, so Tochka is paused while it's in front."
         }
     }
