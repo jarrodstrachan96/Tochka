@@ -28,6 +28,7 @@ final class BackdropView: NSView {
     private var fallbackEffectView: NSVisualEffectView?
     private var style = OverlayStyle()
     private var holes: [CGRect] = []
+    private var holeCornerRadius: CGFloat = 0
 
     var usesPrivateBackdrop: Bool { backdrop != nil }
 
@@ -58,7 +59,7 @@ final class BackdropView: NSView {
             root.addSublayer(grainLayer)
         }
         grainLayer.backgroundColor = NSColor(patternImage: Self.grainImage).cgColor
-        maskLayer.fillRule = .evenOdd
+        maskLayer.fillRule = .nonZero
         hostLayer.mask = maskLayer
         layoutLayers()
     }
@@ -121,9 +122,10 @@ final class BackdropView: NSView {
     }
 
     /// Cuts sharp windows out of the overlay. `holes` are in this view's coordinates.
-    func setHoles(_ newHoles: [CGRect]) {
-        guard newHoles != holes else { return }
+    func setHoles(_ newHoles: [CGRect], cornerRadius: CGFloat = 0) {
+        guard newHoles != holes || cornerRadius != holeCornerRadius else { return }
         holes = newHoles
+        holeCornerRadius = cornerRadius
         updateMask()
     }
 
@@ -142,13 +144,19 @@ final class BackdropView: NSView {
     private func updateMask() {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        let path = CGMutablePath()
-        path.addRect(bounds)
-        // Holes are disjoint, so even-odd filling punches each one out cleanly.
+        let holePath = CGMutablePath()
         for hole in holes {
-            path.addRect(hole)
+            if holeCornerRadius > 0 {
+                let radius = min(holeCornerRadius, hole.width / 2, hole.height / 2)
+                holePath.addRoundedRect(in: hole, cornerWidth: radius, cornerHeight: radius)
+            } else {
+                holePath.addRect(hole)
+            }
         }
-        maskLayer.path = path
+        // Subtracting with the winding rule treats overlapping holes as their union, so
+        // holes that overlap (a hovered thumbnail over another) never cancel each other out.
+        maskLayer.path = holes.isEmpty ? CGPath(rect: bounds, transform: nil)
+            : CGPath(rect: bounds, transform: nil).subtracting(holePath, using: .winding)
         CATransaction.commit()
     }
 

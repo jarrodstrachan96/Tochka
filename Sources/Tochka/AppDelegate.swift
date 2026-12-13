@@ -10,6 +10,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var gestures: GestureMonitor!
     private var settingsWindow: SettingsWindowController!
     private var updater: Updater!
+    private let missionControl = MissionControlMonitor()
     private var cancellables: Set<AnyCancellable> = []
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -37,6 +38,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             .store(in: &cancellables)
 
         NSApp.mainMenu = Self.makeMainMenu()
+
+        // Mission Control hover blur: runs only while enabled and Accessibility is allowed.
+        missionControl.onChange = { [weak self] snapshot in self?.engine.showMissionControl(snapshot) }
+        let access = AccessibilityAccess.shared
+        prefs.$settings
+            .map(\.missionControlHover)
+            .removeDuplicates()
+            .combineLatest(access.$isTrusted.removeDuplicates())
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] enabled, trusted in
+                MainActor.assumeIsolated {
+                    mcLog.notice("hover enabled=\(enabled) trusted=\(trusted)")
+                    guard let self else { return }
+                    if enabled, trusted {
+                        self.missionControl.start()
+                    } else {
+                        self.missionControl.stop()
+                        if enabled { access.watch() }
+                    }
+                }
+            }
+            .store(in: &cancellables)
 
         let firstLaunchKey = "hasLaunchedBefore"
         if !UserDefaults.standard.bool(forKey: firstLaunchKey) {

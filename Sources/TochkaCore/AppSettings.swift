@@ -233,6 +233,9 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var shakeSensitivity: Double = 0.5
     public var gestureScope: GestureScope = .allDisplays
     public var peekCorners: Set<ScreenCorner> = []
+    /// In Mission Control, blur every thumbnail except the one under the pointer.
+    /// Needs Accessibility access, so it's off by default.
+    public var missionControlHover = false
 
     public static let blurRadiusRange: ClosedRange<Double> = 2...60
 
@@ -243,6 +246,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         case blurEnabled, blurRadius, tint, customTintHex, tintStrength, grain, monochrome, opacity, fadeDuration
         case ignoredApps, appWideFocus, appGroups
         case hotKeys, shakeToggle, shakeToggleDisplay, shakePeek, shakeSensitivity, gestureScope, peekCorners
+        case missionControlHover
     }
 
     /// Every key is optional so settings saved by older versions still load.
@@ -275,6 +279,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         shakeSensitivity = v(.shakeSensitivity, d.shakeSensitivity)
         gestureScope = v(.gestureScope, d.gestureScope)
         peekCorners = v(.peekCorners, d.peekCorners)
+        missionControlHover = v(.missionControlHover, d.missionControlHover)
     }
 
     public var anyShakeEnabled: Bool {

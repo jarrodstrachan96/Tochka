@@ -508,6 +508,8 @@ private struct ControlsSettings: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
 
+            MissionControlSection(prefs: prefs, access: .shared)
+
             Section {
                 SettingRow(symbol: "rectangle.inset.topleft.filled", color: .mint, title: "Peek from a screen corner",
                            subtitle: "Rest the pointer in a chosen corner to see under the blur. Avoid corners you use for macOS Hot Corners.") {
@@ -528,6 +530,45 @@ private struct ControlsSettings: View {
             }
         }
         .formStyle(.grouped)
+    }
+}
+
+/// Optional hover blur in Mission Control, which needs Accessibility access.
+private struct MissionControlSection: View {
+    @ObservedObject var prefs: Preferences
+    @ObservedObject var access: AccessibilityAccess
+
+    var body: some View {
+        Section {
+            SettingRow(symbol: "squares.below.rectangle", color: .purple, title: "Sharpen only the thumbnail under the pointer",
+                       subtitle: "In Mission Control and App Exposé, the active window stays sharp and the rest stay blurred until you point at one. When this is off, every thumbnail is sharp.") {
+                RowSwitch(isOn: Binding(
+                    get: { prefs.settings.missionControlHover },
+                    set: { on in
+                        prefs.settings.missionControlHover = on
+                        if on, !access.isTrusted { access.request() }
+                    }
+                ))
+            }
+            if prefs.settings.missionControlHover {
+                if access.isTrusted {
+                    SettingRow(symbol: "checkmark.shield.fill", color: .green, title: "Accessibility access allowed")
+                } else {
+                    SettingRow(symbol: "exclamationmark.shield.fill", color: .orange, title: "Needs Accessibility access",
+                               subtitle: "In System Settings → Privacy & Security → Accessibility, turn on Tochka. After an update, remove it with – and add it again.") {
+                        Button("Open System Settings") {
+                            access.watch()
+                            access.openSettings()
+                        }
+                    }
+                }
+            }
+        } header: {
+            Text("Mission Control")
+        } footer: {
+            Text("Mission Control is drawn by the Dock, so Tochka uses Accessibility to find where the thumbnails are. It only reads their positions, never what's in your windows.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
     }
 }
 
@@ -635,7 +676,7 @@ private struct AboutSettings: View {
 
             Section {
                 SettingRow(symbol: "lock.shield.fill", color: .green, title: "No special permissions",
-                           subtitle: "Tochka doesn't need Screen Recording or Accessibility access. The blur is drawn by macOS itself.")
+                           subtitle: "Tochka doesn't need Screen Recording access; the blur is drawn by macOS itself. Accessibility is only needed if you turn on the Mission Control hover blur.")
                 SettingRow(symbol: "chart.bar.xaxis", color: .gray, title: "No analytics",
                            subtitle: "Tochka only goes online to check GitHub for updates: when you ask, or once a day if automatic updates are on.")
             }

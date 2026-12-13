@@ -364,3 +364,68 @@ func totalArea(_ rects: [CGRect]) -> CGFloat {
         #expect(decoded.autoUpdate == false)
     }
 }
+
+@Suite struct MissionControlTests {
+    @Test func hoveredThumbnailIsTheSmallestUnderThePointer() {
+        let big = CGRect(x: 0, y: 0, width: 400, height: 300)
+        let small = CGRect(x: 50, y: 50, width: 100, height: 80)
+        #expect(MissionControlLayout.hoveredThumbnail(at: CGPoint(x: 60, y: 60), in: [big, small]) == small)
+        #expect(MissionControlLayout.hoveredThumbnail(at: CGPoint(x: 300, y: 200), in: [big, small]) == big)
+        #expect(MissionControlLayout.hoveredThumbnail(at: CGPoint(x: 900, y: 900), in: [big, small]) == nil)
+    }
+
+    @Test func sharpRectsAreClippedToTheirScreen() {
+        let screen = CGRect(x: 0, y: 0, width: 1000, height: 800)
+        let rects = MissionControlLayout.sharpRects(
+            hovered: CGRect(x: 900, y: 100, width: 200, height: 100),
+            alwaysSharp: [CGRect(x: 2000, y: 0, width: 100, height: 100)],
+            on: screen
+        )
+        #expect(rects == [CGRect(x: 900, y: 100, width: 100, height: 100)])
+    }
+
+    @Test func focusedWindowsThumbnailStaysSharpWithoutHover() {
+        let screen = CGRect(x: 0, y: 0, width: 1000, height: 800)
+        let editor = CGRect(x: 100, y: 100, width: 300, height: 200)
+        let browser = CGRect(x: 500, y: 100, width: 300, height: 200)
+        let thumbnails: [UInt32: CGRect] = [10: editor, 20: browser]
+
+        let idle = MissionControlLayout.sharpRects(
+            hovered: nil, thumbnails: thumbnails, focusedWindows: [20], alwaysSharp: [], on: screen
+        )
+        #expect(idle == [browser])
+
+        // Hovering the focused thumbnail doesn't add it twice (which would cancel out).
+        let hoveringFocused = MissionControlLayout.sharpRects(
+            hovered: browser, thumbnails: thumbnails, focusedWindows: [20], alwaysSharp: [], on: screen
+        )
+        #expect(hoveringFocused == [browser])
+
+        // Windows that aren't in Mission Control are ignored.
+        let missing = MissionControlLayout.sharpRects(
+            hovered: editor, thumbnails: thumbnails, focusedWindows: [99], alwaysSharp: [], on: screen
+        )
+        #expect(missing == [editor])
+    }
+
+    @Test func thumbnailsFromOtherSpacesAreIgnored() {
+        #expect(MissionControlLayout.spaceID(fromThumbnailIdentifier: "com.apple.mail.space.1") == 1)
+        #expect(MissionControlLayout.spaceID(fromThumbnailIdentifier: "com.microsoft.rdc.macos.space.235") == 235)
+        #expect(MissionControlLayout.spaceID(fromThumbnailIdentifier: "com.apple.mail") == nil)
+
+        // A fullscreen Remote Desktop session on Space 235 is listed but not shown.
+        #expect(MissionControlLayout.isVisibleThumbnail(identifier: "com.apple.mail.space.1", currentSpaces: [1]))
+        #expect(!MissionControlLayout.isVisibleThumbnail(identifier: "com.microsoft.rdc.macos.space.235", currentSpaces: [1]))
+        // Two displays, each on its own Space.
+        #expect(MissionControlLayout.isVisibleThumbnail(identifier: "app.zen.space.7", currentSpaces: [1, 7]))
+        // Unknown Spaces or identifiers: keep the thumbnail.
+        #expect(MissionControlLayout.isVisibleThumbnail(identifier: "com.microsoft.rdc.macos.space.235", currentSpaces: []))
+        #expect(MissionControlLayout.isVisibleThumbnail(identifier: "", currentSpaces: [1]))
+    }
+
+    @Test func missionControlHoverIsOffByDefault() throws {
+        #expect(AppSettings().missionControlHover == false)
+        let decoded = try JSONDecoder().decode(AppSettings.self, from: Data(#"{"startEnabled": true}"#.utf8))
+        #expect(decoded.missionControlHover == false)
+    }
+}

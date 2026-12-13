@@ -42,6 +42,13 @@ final class FocusEngine: ObservableObject {
     }
 
     private var overlays: [OverlayKey: OverlayWindow] = [:]
+    /// Shown only while Mission Control is open, when the hover blur is on.
+    private var missionControlOverlays: [UInt32: OverlayWindow] = [:]
+    /// The window kept sharp on each display, remembered for Mission Control. Frozen
+    /// while Mission Control is open, so its own windows can't change the answer.
+    private var focusedWindows: [UInt32: UInt32] = [:]
+    private var missionControlSnapshot: MissionControlMonitor.Snapshot?
+    private var isMissionControlOpen: Bool { missionControlSnapshot != nil }
     private var peeks: [UUID: PeekScope] = [:]
     private var observers: [NSObjectProtocol] = []
     private var cancellables: Set<AnyCancellable> = []
@@ -159,10 +166,17 @@ final class FocusEngine: ObservableObject {
         let settings = prefs.settings
         let screens = NSScreen.screens
         let front = NSWorkspace.shared.frontmostApplication
+        // Toggling or peeking while Mission Control is open fades its blur like any other.
+        defer {
+            if isMissionControlOpen {
+                updateMissionControl(showFade: settings.fadeDuration, hideFade: settings.fadeDuration)
+            }
+        }
 
         guard toggleState.isAnyEnabled(among: screens.map(\.displayID)) else {
             setStatus(.off)
             hideAll()
+            if !isMissionControlOpen { focusedWindows = [:] }
             return
         }
         if let front, front != .current, let bundleID = front.bundleIdentifier,
@@ -174,7 +188,7 @@ final class FocusEngine: ObservableObject {
         setStatus(.on)
 
         let allWindows = WindowServer.windows()
-        let overlayIDs = Set(overlays.values.map { UInt32($0.windowNumber) })
+        let overlayIDs = Set((Array(overlays.values) + Array(missionControlOverlays.values)).map { UInt32($0.windowNumber) })
         let windows = allWindows.filter { !overlayIDs.contains($0.id) }
 
         var sharpBundles = Set(settings.ignoredApps)
@@ -213,6 +227,8 @@ final class FocusEngine: ObservableObject {
                 overlays[key]?.hide(fade: settings.fadeDuration)
                 continue
             }
+            // Frozen while Mission Control is open, unless Tochka was turned on there.
+            if !isMissionControlOpen || focusedWindows[display] == nil { focusedWindows[display] = layout.anchor }
             let overlay = overlays[key] ?? makeOverlay(for: screen, key: key)
             overlay.backdropView.setHoles(layout.holes.map { localRect($0, on: screen) })
             order(overlay, below: layout.anchor, windows: allWindows, overlayIDs: overlayIDs)
@@ -265,11 +281,12 @@ final class FocusEngine: ObservableObject {
 
     /// Overlays are created lazily, the first time each Space is shown on each display.
     func rebuildOverlays() {
-        for overlay in overlays.values {
+        for overlay in Array(overlays.values) + Array(missionControlOverlays.values) {
             overlay.orderOut(nil)
             overlay.close()
         }
         overlays = [:]
+        missionControlOverlays = [:]
         tick()
     }
 
@@ -279,6 +296,55 @@ final class FocusEngine: ObservableObject {
         overlay.setOpacity(prefs.settings.opacity)
         overlays[key] = overlay
         return overlay
+    }
+
+    // MARK: - Mission Control
+
+    /// Blurs Mission Control except the hovered thumbnail (and the Spaces bar), or hides
+    /// the Mission Control blur when `snapshot` is nil (closed).
+    func showMissionControl(_ snapshot: MissionControlMonitor.Snapshot?) {
+        let opening = missionControlSnapshot == nil && snapshot != nil
+        missionControlSnapshot = snapshot
+        // Fade in quickly alongside Mission Control's own animation; vanish instantly
+        // when it closes, so no blur lingers over the windows as they fly back.
+        updateMissionControl(
+            showFade: opening ? 0.15 : prefs.settings.fadeDuration,
+            hideFade: snapshot == nil ? 0 : prefs.settings.fadeDuration
+        )
+    }
+
+    private func updateMissionControl(showFade: TimeInterval, hideFade: TimeInterval) {
+        let snapshot = missionControlSnapshot
+        // Only displays that are blurring have a focused window worth keeping sharp.
+        let focused = Set(NSScreen.screens.compactMap { screen -> UInt32? in
+            let display = screen.displayID
+            guard toggleState.isEnabled(display), !isPeeked(display) else { return nil }
+            return focusedWindows[display]
+        })
+        for screen in NSScreen.screens {
+            let display = screen.displayID
+            guard let snapshot, status == .on, toggleState.isEnabled(display), !isPeeked(display) else {
+                missionControlOverlays[display]?.hide(fade: hideFade)
+                continue
+            }
+            let overlay = missionControlOverlays[display] ?? {
+                let created = OverlayWindow(screen: screen, spaceID: 0, joinsAllSpaces: true, forMissionControl: true)
+                created.backdropView.apply(style: currentStyle)
+                created.setOpacity(prefs.settings.opacity)
+                missionControlOverlays[display] = created
+                return created
+            }()
+            let sharp = MissionControlLayout.sharpRects(
+                hovered: snapshot.hovered,
+                thumbnails: snapshot.thumbnails,
+                focusedWindows: focused,
+                alwaysSharp: snapshot.alwaysSharp,
+                on: screen.cgFrame
+            )
+            overlay.backdropView.setHoles(sharp.map { localRect($0, on: screen) }, cornerRadius: 10)
+            if !overlay.isShown { overlay.orderFrontRegardless() }
+            overlay.show(fade: showFade)
+        }
     }
 
     /// Closes overlays belonging to Spaces that no longer exist.
@@ -305,7 +371,7 @@ final class FocusEngine: ObservableObject {
 
     func applyStyle() {
         let style = currentStyle
-        for overlay in overlays.values {
+        for overlay in Array(overlays.values) + Array(missionControlOverlays.values) {
             overlay.backdropView.apply(style: style)
             overlay.setOpacity(prefs.settings.opacity)
         }

@@ -3,7 +3,7 @@
 #
 #   scripts/build-app.sh            # release build -> build/Tochka.app
 #   scripts/build-app.sh debug      # debug build
-#   scripts/build-app.sh --install  # also copy to ~/Applications
+#   scripts/build-app.sh --install  # also copy to /Applications
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -37,8 +37,7 @@ codesign --force --sign - "$APP" >/dev/null
 echo "Built $APP ($CONFIG)"
 
 if [[ "$INSTALL" == 1 ]]; then
-  mkdir -p "$HOME/Applications"
-  rm -rf "$HOME/Applications/Tochka.app"
-  cp -R "$APP" "$HOME/Applications/Tochka.app"
-  echo "Installed to ~/Applications/Tochka.app"
+  rm -rf "/Applications/Tochka.app"
+  cp -R "$APP" "/Applications/Tochka.app"
+  echo "Installed to /Applications/Tochka.app"
 fi

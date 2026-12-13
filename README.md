@@ -58,6 +58,7 @@ If you prefer keys, these are the defaults. Every shortcut can be re-recorded or
 - **Each display keeps its own top window sharp**, or switch to **only the active window** and blur every other display completely.
 - Turn displays on or off individually from the menu bar.
 - Each Space has its own blur, so switching desktops doesn't make it jump around. Fullscreen apps and videos are never blurred.
+- In Mission Control every window is sharp. Optionally, keep the thumbnails blurred except the active window and **the one under the pointer** (needs Accessibility access).
 
 ### Make it yours
 - Blur strength, or turn blur off for a classic dimmed look.
@@ -113,14 +114,14 @@ Tochka needs **macOS 26 Tahoe** or later. There's no download yet, so build it f
 git clone https://github.com/jarrodstrachan96/Tochka.git
 cd Tochka
 scripts/build-app.sh --install
-open ~/Applications/Tochka.app
+open /Applications/Tochka.app
 ```
 
 The first launch opens Settings. After that Tochka lives in the menu bar, and opening the app again brings Settings back. From then on, Tochka can update itself from this repository's [releases](https://github.com/jarrodstrachan96/Tochka/releases).
 
 ## Privacy
 
-Tochka asks for **no permissions**: no Screen Recording, no Accessibility, no Input Monitoring. It only reads window positions and which app owns each window, never their contents. There are no analytics, and your settings stay in your local preferences.
+Out of the box Tochka asks for **no permissions**: no Screen Recording, no Accessibility, no Input Monitoring. It only reads window positions and which app owns each window, never their contents. The one exception is opt-in: sharpening only the hovered thumbnail in Mission Control needs Accessibility access, which Tochka uses only to read where the thumbnails are. Because builds are signed ad hoc, macOS forgets that access after each update; remove Tochka from the Accessibility list and add it again. There are no analytics, and your settings stay in your local preferences.
 
 The only time Tochka goes online is to check for updates: when you click **Check Now**, or once a day if you've turned on automatic updates (off by default). The check is one request to GitHub's releases API. The download, if you choose to install, comes from the same release.
 
@@ -131,6 +132,7 @@ The only time Tochka goes online is to check for updates: when you click **Check
 - Each Space gets its own overlay per display, so switching Spaces slides the blur in with that Space's windows instead of rearranging it afterwards. Fullscreen Spaces are left unblurred. Both rely on the private `CGSCopyManagedDisplaySpaces` call; without it, Tochka falls back to one overlay that joins every Space.
 - `BackdropView` blurs with the window server's backdrop layer, the same mechanism `NSVisualEffectView` uses. Driving it directly makes the radius and saturation adjustable. `CABackdropLayer` and `CAFilter` are private API, so they're looked up at runtime, with a plain `NSVisualEffectView` as the fallback.
 - `Updater` reads the latest release from the GitHub API, downloads the attached `Tochka-<version>.zip`, unpacks it with `ditto` next to the running app, checks the bundle identifier, version and code signature, swaps it in with `FileManager.replaceItemAt`, and relaunches once the old process has quit.
+- Overlays hide during Mission Control (`.transient`). With the hover option on, `MissionControlMonitor` polls the accessibility tree of WindowManager (macOS 26; the Dock on earlier versions) for its `mc.display` group, reads each thumbnail button's frame and window ID (`wid`), and shows a separate overlay with rounded holes over the active window's thumbnail and the one under the pointer.
 - Global shortcuts use Carbon `RegisterEventHotKey`, and gestures use a global mouse-moved monitor. Neither needs Accessibility permission.
 - `TochkaCore` holds the pure logic (layout, rectangle maths, shake detection, display toggling, settings) and is unit tested.
 

@@ -17,7 +17,9 @@ final class OverlayWindow: NSWindow {
     private var fadeGeneration = 0
     private var targetOpacity: CGFloat = 1
 
-    init(screen: NSScreen, spaceID: UInt64, joinsAllSpaces: Bool) {
+    /// `forMissionControl`: an overlay that stays visible while Mission Control is open
+    /// (the normal ones hide there), used to blur thumbnails other than the hovered one.
+    init(screen: NSScreen, spaceID: UInt64, joinsAllSpaces: Bool, forMissionControl: Bool = false) {
         displayID = screen.displayID
         self.spaceID = spaceID
         backdropView = BackdropView(frame: NSRect(origin: .zero, size: screen.frame.size))
@@ -30,8 +32,12 @@ final class OverlayWindow: NSWindow {
         ignoresMouseEvents = true
         level = .normal
         animationBehavior = .none
-        collectionBehavior = [.stationary, .ignoresCycle, .fullScreenAuxiliary]
-        if joinsAllSpaces {
+        // Transient: hidden while Mission Control or App Exposé is open, so every window
+        // thumbnail is sharp there. The blur returns once a window is picked.
+        collectionBehavior = [.transient, .ignoresCycle, .fullScreenAuxiliary]
+        if forMissionControl {
+            collectionBehavior = [.stationary, .canJoinAllSpaces, .ignoresCycle, .fullScreenAuxiliary]
+        } else if joinsAllSpaces {
             collectionBehavior.insert(.canJoinAllSpaces)
         }
         alphaValue = 0
