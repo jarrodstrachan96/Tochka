@@ -399,6 +399,20 @@ func totalArea(_ rects: [CGRect]) -> CGFloat {
         #expect(!MenuBarLayout.isMenu(layer: 24, frame: CGRect(x: 0, y: 0, width: 1512, height: 33)))
         #expect(!MenuBarLayout.isMenu(layer: 0, frame: CGRect(x: 0, y: 33, width: 800, height: 600)))
         #expect(!MenuBarLayout.isMenu(layer: 1000, frame: CGRect(x: 0, y: 981, width: 1, height: 1)))
+        #expect(!MenuBarLayout.isMenu(layer: 101, frame: CGRect(x: 0, y: 33, width: 200, height: 300), alpha: 0))
+    }
+
+    @Test func menuBarIconsAreNotMenus() {
+        let bar = CGRect(x: 0, y: 0, width: 1512, height: 33)
+        // Control Center's Wi-Fi icon, drawn as its own status-level window inside the menu bar.
+        #expect(!MenuBarLayout.isMenu(layer: 25, frame: CGRect(x: 1300, y: 0, width: 38, height: 33), menuBars: [bar]))
+        // Control Center's panel, hanging below the menu bar, is a menu.
+        #expect(MenuBarLayout.isMenu(layer: 25, frame: CGRect(x: 1100, y: 37, width: 340, height: 500), menuBars: [bar]))
+        // A menu that starts at the menu bar and drops below it.
+        #expect(MenuBarLayout.isMenu(layer: 101, frame: CGRect(x: 40, y: 24, width: 220, height: 300), menuBars: [bar]))
+        // On a second display, an icon inside that display's menu bar.
+        let secondBar = CGRect(x: 1512, y: -200, width: 1920, height: 25)
+        #expect(!MenuBarLayout.isMenu(layer: 25, frame: CGRect(x: 3000, y: -200, width: 30, height: 25), menuBars: [bar, secondBar]))
     }
 
     @Test func blurStateNamesWhatsPreventingIt() {
@@ -407,6 +421,8 @@ func totalArea(_ rects: [CGRect]) -> CGFloat {
         #expect(MenuBarBlurState.menuOpen(apps: ["Bartender"]).title == "Kept sharp by Bartender")
         #expect(MenuBarBlurState.menuOpen(apps: ["Ice", "Raycast", "Zoom"]).title == "Kept sharp by Ice, Raycast and Zoom")
         #expect(MenuBarBlurState.menuOpen(apps: ["Ice"]).detail?.contains("Ice has a window") == true)
+        let described = MenuBarBlurState.menuOpen(apps: ["Control Centre"], windows: ["Control Centre 40×300 at 1200,37, level 25"])
+        #expect(described.detail?.hasSuffix("Window: Control Centre 40×300 at 1200,37, level 25.") == true)
         #expect(MenuBarBlurState.paused(appName: "Finder").title.contains("Finder"))
     }
 

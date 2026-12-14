@@ -12,8 +12,9 @@ public enum MenuBarBlurState: Equatable, Sendable {
     /// The menu bar is hidden automatically, or the display has no menu bar of its own.
     case noMenuBar
     case pointerOver
-    /// Windows at menu level are on screen, from these apps.
-    case menuOpen(apps: [String])
+    /// Windows at menu level are on screen, from these apps. `windows` describes them
+    /// (size, position, level), to help pin down what they are.
+    case menuOpen(apps: [String], windows: [String] = [])
 
     public var isBlurring: Bool { self == .blurring }
 
@@ -27,7 +28,7 @@ public enum MenuBarBlurState: Equatable, Sendable {
         case .fullScreen: "Not blurring: a fullscreen app is showing"
         case .noMenuBar: "Not blurring: there's no menu bar to blur"
         case .pointerOver: "Sharp while the pointer is over it"
-        case .menuOpen(let apps): "Kept sharp by \(Self.list(apps))"
+        case .menuOpen(let apps, _): "Kept sharp by \(Self.list(apps))"
         }
     }
 
@@ -45,8 +46,9 @@ public enum MenuBarBlurState: Equatable, Sendable {
             "Either \u{201C}Automatically hide and show the menu bar\u{201D} is set to Always in System Settings \u{2192} Control Center, or this display has no menu bar of its own (\u{201C}Displays have separate Spaces\u{201D} is off in Desktop & Dock)."
         case .pointerOver:
             "It blurs again when you move the pointer away."
-        case .menuOpen(let apps):
+        case .menuOpen(let apps, let windows):
             "The menu bar stays sharp while a menu or menu bar popover is open, and \(Self.list(apps)) has a window that looks like one. If no menu is open, that app is what's preventing the blur."
+                + (windows.isEmpty ? "" : " Window: " + windows.joined(separator: "; ") + ".")
         }
     }
 
@@ -105,9 +107,16 @@ public enum MenuBarLayout {
     }
 
     /// Whether a window is an open menu or menu bar popover (status bar to pop-up menu
-    /// levels), which keeps the menu bar sharp while you use it.
-    public static func isMenu(layer: Int, frame: CGRect) -> Bool {
-        (25...101).contains(layer) && frame.width > 4 && frame.height > 4
+    /// levels), which keeps the menu bar sharp while you use it. Windows that sit inside
+    /// a menu bar are its icons, not menus: on some Macs, Control Center draws the
+    /// system icons (Wi-Fi, battery, clock) as their own windows at the status bar level.
+    /// `menuBars` are the menu bar strips in CoreGraphics coordinates (top-left origin).
+    public static func isMenu(layer: Int, frame: CGRect, alpha: Double = 1, menuBars: [CGRect] = []) -> Bool {
+        guard (25...101).contains(layer), alpha > 0, frame.width > 4, frame.height > 4 else { return false }
+        let insideMenuBar = menuBars.contains { bar in
+            frame.intersects(bar) && frame.minY >= bar.minY - 1 && frame.maxY <= bar.maxY + 1
+        }
+        return !insideMenuBar
     }
 }
 
