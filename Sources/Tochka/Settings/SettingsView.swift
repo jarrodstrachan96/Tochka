@@ -93,6 +93,9 @@ private struct GeneralSettings: View {
                            subtitle: "It sharpens when you move the pointer up to it or open a menu.") {
                     RowSwitch(isOn: $prefs.settings.blurMenuBar)
                 }
+                if prefs.settings.blurMenuBar {
+                    MenuBarStatusRows(engine: engine)
+                }
                 let screens = NSScreen.screens
                 if screens.count > 1 {
                     ForEach(screens, id: \.displayID) { screen in
@@ -534,6 +537,25 @@ private struct ControlsSettings: View {
             }
         }
         .formStyle(.grouped)
+    }
+}
+
+/// What the menu bar blur is doing on each display, and what's stopping it if anything.
+private struct MenuBarStatusRows: View {
+    @ObservedObject var engine: FocusEngine
+
+    var body: some View {
+        let screens = NSScreen.screens
+        ForEach(screens, id: \.displayID) { screen in
+            let state = engine.menuBarStates[screen.displayID] ?? .noMenuBar
+            let prefix = screens.count > 1 ? "\(screen.localizedName): " : ""
+            SettingRow(
+                symbol: state.isBlurring ? "checkmark.circle.fill" : "info.circle.fill",
+                color: state.isBlurring ? .green : .orange,
+                title: prefix + state.title,
+                subtitle: state.detail
+            )
+        }
     }
 }
 

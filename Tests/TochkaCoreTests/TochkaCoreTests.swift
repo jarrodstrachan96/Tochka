@@ -401,6 +401,15 @@ func totalArea(_ rects: [CGRect]) -> CGFloat {
         #expect(!MenuBarLayout.isMenu(layer: 1000, frame: CGRect(x: 0, y: 981, width: 1, height: 1)))
     }
 
+    @Test func blurStateNamesWhatsPreventingIt() {
+        #expect(MenuBarBlurState.blurring.isBlurring)
+        #expect(!MenuBarBlurState.noMenuBar.isBlurring)
+        #expect(MenuBarBlurState.menuOpen(apps: ["Bartender"]).title == "Kept sharp by Bartender")
+        #expect(MenuBarBlurState.menuOpen(apps: ["Ice", "Raycast", "Zoom"]).title == "Kept sharp by Ice, Raycast and Zoom")
+        #expect(MenuBarBlurState.menuOpen(apps: ["Ice"]).detail?.contains("Ice has a window") == true)
+        #expect(MenuBarBlurState.paused(appName: "Finder").title.contains("Finder"))
+    }
+
     @Test func menuBarBlurIsOffByDefault() throws {
         #expect(AppSettings().blurMenuBar == false)
         let decoded = try JSONDecoder().decode(AppSettings.self, from: Data(#"{"startEnabled": true}"#.utf8))

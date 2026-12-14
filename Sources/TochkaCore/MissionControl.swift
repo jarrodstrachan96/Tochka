@@ -1,5 +1,65 @@
 import CoreGraphics
 
+/// Whether a display's menu bar is being blurred, and if not, why. Shown in Settings
+/// so it's clear what's stopping the menu bar blur.
+public enum MenuBarBlurState: Equatable, Sendable {
+    case blurring
+    case focusOff
+    case paused(appName: String)
+    case displayOff
+    case peeking
+    case fullScreen
+    /// The menu bar is hidden automatically, or the display has no menu bar of its own.
+    case noMenuBar
+    case pointerOver
+    /// Windows at menu level are on screen, from these apps.
+    case menuOpen(apps: [String])
+
+    public var isBlurring: Bool { self == .blurring }
+
+    public var title: String {
+        switch self {
+        case .blurring: "Blurring the menu bar"
+        case .focusOff: "Not blurring: focus is off"
+        case .paused(let app): "Not blurring: paused while \(app) is in front"
+        case .displayOff: "Not blurring: focus is off on this display"
+        case .peeking: "Not blurring: peeking"
+        case .fullScreen: "Not blurring: a fullscreen app is showing"
+        case .noMenuBar: "Not blurring: there's no menu bar to blur"
+        case .pointerOver: "Sharp while the pointer is over it"
+        case .menuOpen(let apps): "Kept sharp by \(Self.list(apps))"
+        }
+    }
+
+    public var detail: String? {
+        switch self {
+        case .blurring, .focusOff, .displayOff:
+            nil
+        case .paused:
+            "That app is on your Never blur list, so Tochka pauses while it's in front."
+        case .peeking:
+            "The blur comes back when the peek ends."
+        case .fullScreen:
+            "macOS hides the menu bar in fullscreen apps."
+        case .noMenuBar:
+            "Either \u{201C}Automatically hide and show the menu bar\u{201D} is set to Always in System Settings \u{2192} Control Center, or this display has no menu bar of its own (\u{201C}Displays have separate Spaces\u{201D} is off in Desktop & Dock)."
+        case .pointerOver:
+            "It blurs again when you move the pointer away."
+        case .menuOpen(let apps):
+            "The menu bar stays sharp while a menu or menu bar popover is open, and \(Self.list(apps)) has a window that looks like one. If no menu is open, that app is what's preventing the blur."
+        }
+    }
+
+    private static func list(_ apps: [String]) -> String {
+        switch apps.count {
+        case 0: "an open menu"
+        case 1: apps[0]
+        case 2: "\(apps[0]) and \(apps[1])"
+        default: apps.dropLast().joined(separator: ", ") + " and " + apps.last!
+        }
+    }
+}
+
 /// Pure helpers for blurring the menu bar.
 public enum MenuBarLayout {
     /// The menu bar's strip at the top of a screen, in Cocoa coordinates (bottom-left

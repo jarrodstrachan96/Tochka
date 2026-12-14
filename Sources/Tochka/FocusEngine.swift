@@ -29,6 +29,8 @@ final class FocusEngine: ObservableObject {
 
     @Published private(set) var status: Status = .off
     @Published private(set) var toggleState = DisplayToggleState()
+    /// Whether each display's menu bar is blurred, and why not, for Settings.
+    @Published private(set) var menuBarStates: [UInt32: MenuBarBlurState] = [:]
 
     /// The most recent frontmost app that isn't Tochka, so "ignore front app" works
     /// even while Tochka's settings window is in front.
@@ -180,12 +182,15 @@ final class FocusEngine: ObservableObject {
             setStatus(.off)
             hideAll()
             if !isMissionControlOpen { focusedWindows = [:] }
+            setMenuBarStates(Dictionary(uniqueKeysWithValues: screens.map { ($0.displayID, .focusOff) }))
             return
         }
         if let front, front != .current, let bundleID = front.bundleIdentifier,
            settings.ignoredApps.contains(bundleID) {
-            setStatus(.paused(appName: front.localizedName ?? bundleID))
+            let name = front.localizedName ?? bundleID
+            setStatus(.paused(appName: name))
             hideAll()
+            setMenuBarStates(Dictionary(uniqueKeysWithValues: screens.map { ($0.displayID, .paused(appName: name)) }))
             return
         }
         setStatus(.on)
@@ -215,15 +220,23 @@ final class FocusEngine: ObservableObject {
             fullScreenDisplays: spaces?.fullScreenDisplays ?? []
         )
 
-        let menuOpen = settings.blurMenuBar && allWindows.contains {
+        let menuWindows = settings.blurMenuBar ? allWindows.filter {
             !overlayIDs.contains($0.id) && MenuBarLayout.isMenu(layer: $0.layer, frame: $0.frame)
-        }
+        } : []
+        let menuApps = Self.appNames(of: menuWindows)
+        var menuBarStates: [UInt32: MenuBarBlurState] = [:]
+        defer { setMenuBarStates(menuBarStates) }
         for screen in screens {
             let display = screen.displayID
-            let blursMenuBar = toggleState.isEnabled(display) && !isPeeked(display)
-                && !(layouts[screen.displayID]?.isFullScreen ?? false)
-            updateMenuBar(on: screen, blur: blursMenuBar, menuOpen: menuOpen,
-                          sharpWindows: settings.blurMenuBar ? sharpWindows(layouts[display], allWindows: allWindows, overlayIDs: overlayIDs) : [])
+            let reason: MenuBarBlurState? =
+                !toggleState.isEnabled(display) ? .displayOff
+                : isPeeked(display) ? .peeking
+                : (layouts[display]?.isFullScreen ?? false) ? .fullScreen
+                : nil
+            menuBarStates[display] = updateMenuBar(
+                on: screen, notBlurringBecause: reason, menuApps: menuWindows.isEmpty ? nil : menuApps,
+                sharpWindows: settings.blurMenuBar ? sharpWindows(layouts[display], allWindows: allWindows, overlayIDs: overlayIDs) : []
+            )
             guard toggleState.isEnabled(display), !isPeeked(display) else {
                 // Hide this display's overlays in every Space, not just the current one.
                 for (key, overlay) in overlays where key.display == display {
@@ -288,17 +301,23 @@ final class FocusEngine: ObservableObject {
 
     /// Blurs `screen`'s menu bar, or clears it. It stays sharp while the pointer is over
     /// it or a menu is open, so it's always readable when you reach for it.
-    private func updateMenuBar(on screen: NSScreen, blur: Bool, menuOpen: Bool, sharpWindows: [CGRect]) {
+    /// Returns what the menu bar is doing, for Settings. `menuApps` is non-nil while
+    /// windows at menu level are on screen.
+    @discardableResult
+    private func updateMenuBar(
+        on screen: NSScreen, notBlurringBecause reason: MenuBarBlurState?, menuApps: [String]?, sharpWindows: [CGRect]
+    ) -> MenuBarBlurState {
         let display = screen.displayID
         let settings = prefs.settings
-        guard blur, settings.blurMenuBar,
-              let strip = MenuBarLayout.strip(screenFrame: screen.frame, visibleFrame: screen.visibleFrame)
-        else {
+        let strip = MenuBarLayout.strip(screenFrame: screen.frame, visibleFrame: screen.visibleFrame)
+        guard settings.blurMenuBar, reason == nil, let strip else {
             menuBarOverlays[display]?.hide(fade: settings.fadeDuration)
             menuBarRevealed[display] = nil
-            return
+            return reason ?? .noMenuBar
         }
-        let revealed = menuOpen || MenuBarLayout.isPointer(NSEvent.mouseLocation, over: strip)
+        let pointerOver = MenuBarLayout.isPointer(NSEvent.mouseLocation, over: strip)
+        let revealed = menuApps != nil || pointerOver
+        let state: MenuBarBlurState = menuApps.map { .menuOpen(apps: $0) } ?? (pointerOver ? .pointerOver : .blurring)
         // Revealing on hover should feel instant; turning the blur on or off follows the fade setting.
         let wasRevealed = menuBarRevealed[display]
         let fade = wasRevealed != nil && wasRevealed != revealed ? min(settings.fadeDuration, 0.12) : settings.fadeDuration
@@ -331,6 +350,21 @@ final class FocusEngine: ObservableObject {
             if !overlay.isShown { overlay.orderFrontRegardless() }
             overlay.show(fade: fade)
         }
+        return state
+    }
+
+    private func setMenuBarStates(_ states: [UInt32: MenuBarBlurState]) {
+        if states != menuBarStates { menuBarStates = states }
+    }
+
+    /// The apps that own `windows`, by name, for explaining what keeps the menu bar sharp.
+    private static func appNames(of windows: [WindowInfo]) -> [String] {
+        var names: [String] = []
+        for window in windows {
+            let name = NSRunningApplication(processIdentifier: window.pid)?.localizedName ?? "process \(window.pid)"
+            if !names.contains(name) { names.append(name) }
+        }
+        return names
     }
 
     /// Puts `overlay` directly beneath `anchor` (or above every normal window when there's
