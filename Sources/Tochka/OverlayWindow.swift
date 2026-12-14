@@ -19,11 +19,13 @@ final class OverlayWindow: NSWindow {
 
     /// `forMissionControl`: an overlay that stays visible while Mission Control is open
     /// (the normal ones hide there), used to blur thumbnails other than the hovered one.
-    init(screen: NSScreen, spaceID: UInt64, joinsAllSpaces: Bool, forMissionControl: Bool = false) {
+    /// `menuBarFrame`: an overlay that covers only the menu bar, just above it.
+    init(screen: NSScreen, spaceID: UInt64, joinsAllSpaces: Bool, forMissionControl: Bool = false, menuBarFrame: NSRect? = nil) {
         displayID = screen.displayID
         self.spaceID = spaceID
-        backdropView = BackdropView(frame: NSRect(origin: .zero, size: screen.frame.size))
-        super.init(contentRect: screen.frame, styleMask: .borderless, backing: .buffered, defer: false)
+        let frame = menuBarFrame ?? screen.frame
+        backdropView = BackdropView(frame: NSRect(origin: .zero, size: frame.size))
+        super.init(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
 
         isReleasedWhenClosed = false
         isOpaque = false
@@ -35,14 +37,19 @@ final class OverlayWindow: NSWindow {
         // Transient: hidden while Mission Control or App Exposé is open, so every window
         // thumbnail is sharp there. The blur returns once a window is picked.
         collectionBehavior = [.transient, .ignoresCycle, .fullScreenAuxiliary]
-        if forMissionControl {
+        if menuBarFrame != nil {
+            // Above the menu bar (and its icons) but below open menus. The menu bar is the
+            // same in every Space; fullscreen Spaces and Mission Control don't show it.
+            level = .statusBar
+            collectionBehavior = [.canJoinAllSpaces, .transient, .ignoresCycle]
+        } else if forMissionControl {
             collectionBehavior = [.stationary, .canJoinAllSpaces, .ignoresCycle, .fullScreenAuxiliary]
         } else if joinsAllSpaces {
             collectionBehavior.insert(.canJoinAllSpaces)
         }
         alphaValue = 0
         contentView = backdropView
-        setFrame(screen.frame, display: false)
+        setFrame(frame, display: false)
     }
 
     override var canBecomeKey: Bool { false }

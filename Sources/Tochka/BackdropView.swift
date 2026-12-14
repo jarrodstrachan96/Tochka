@@ -29,6 +29,8 @@ final class BackdropView: NSView {
     private var style = OverlayStyle()
     private var holes: [CGRect] = []
     private var holeCornerRadius: CGFloat = 0
+    private var featherLayer: CAGradientLayer?
+    private var feather: (solidFrom: CGFloat, depth: CGFloat)?
 
     var usesPrivateBackdrop: Bool { backdrop != nil }
 
@@ -129,6 +131,23 @@ final class BackdropView: NSView {
         updateMask()
     }
 
+    /// Fades the view out below `solidFrom` (a height in view coordinates) over `depth`
+    /// points, so its bottom edge blends into whatever is beneath instead of ending at a
+    /// line. Holes still cut through the fade.
+    func setFeather(solidFrom: CGFloat, depth: CGFloat) {
+        feather = (solidFrom, depth)
+        if featherLayer == nil {
+            // The gradient becomes the mask, and the holes mask the gradient.
+            let gradient = CAGradientLayer()
+            gradient.startPoint = CGPoint(x: 0.5, y: 0)
+            gradient.endPoint = CGPoint(x: 0.5, y: 1)
+            hostLayer.mask = gradient
+            gradient.mask = maskLayer
+            featherLayer = gradient
+        }
+        layoutLayers()
+    }
+
     private func layoutLayers() {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -137,6 +156,23 @@ final class BackdropView: NSView {
         tintLayer.frame = bounds
         grainLayer.frame = bounds
         maskLayer.frame = bounds
+        if let featherLayer, let feather, bounds.height > 0 {
+            featherLayer.frame = bounds
+            // Smoothstep from transparent to opaque, so the fade has no visible start or end.
+            let steps = 10
+            var colors: [CGColor] = [NSColor.clear.cgColor]
+            var locations: [NSNumber] = [0]
+            for i in 0...steps {
+                let t = CGFloat(i) / CGFloat(steps)
+                let y = feather.solidFrom - feather.depth * (1 - t)
+                colors.append(NSColor.black.withAlphaComponent(t * t * (3 - 2 * t)).cgColor)
+                locations.append(NSNumber(value: Double(min(max(y / bounds.height, 0), 1))))
+            }
+            colors.append(NSColor.black.cgColor)
+            locations.append(1)
+            featherLayer.colors = colors
+            featherLayer.locations = locations
+        }
         updateMask()
         CATransaction.commit()
     }

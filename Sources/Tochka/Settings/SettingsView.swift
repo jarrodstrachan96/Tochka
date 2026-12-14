@@ -89,6 +89,10 @@ private struct GeneralSettings: View {
                     .labelsHidden()
                     .fixedSize()
                 }
+                SettingRow(symbol: "menubar.rectangle", color: .teal, title: "Blur the menu bar",
+                           subtitle: "It sharpens when you move the pointer up to it or open a menu.") {
+                    RowSwitch(isOn: $prefs.settings.blurMenuBar)
+                }
                 let screens = NSScreen.screens
                 if screens.count > 1 {
                     ForEach(screens, id: \.displayID) { screen in

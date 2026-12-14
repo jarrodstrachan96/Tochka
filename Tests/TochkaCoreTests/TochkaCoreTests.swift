@@ -365,6 +365,49 @@ func totalArea(_ rects: [CGRect]) -> CGFloat {
     }
 }
 
+@Suite struct MenuBarTests {
+    @Test func stripIsTheAreaAboveTheVisibleFrame() {
+        let screen = CGRect(x: 0, y: 0, width: 1512, height: 982)
+        let strip = MenuBarLayout.strip(screenFrame: screen, visibleFrame: CGRect(x: 0, y: 0, width: 1512, height: 949))
+        #expect(strip == CGRect(x: 0, y: 949, width: 1512, height: 33))
+        // Menu bar hidden automatically: nothing to blur.
+        #expect(MenuBarLayout.strip(screenFrame: screen, visibleFrame: screen) == nil)
+    }
+
+    @Test func pointerAtTheTopEdgeRevealsIt() {
+        let strip = CGRect(x: 0, y: 949, width: 1512, height: 33)
+        #expect(MenuBarLayout.isPointer(CGPoint(x: 700, y: 982), over: strip))
+        #expect(MenuBarLayout.isPointer(CGPoint(x: 700, y: 960), over: strip))
+        #expect(!MenuBarLayout.isPointer(CGPoint(x: 700, y: 900), over: strip))
+        #expect(!MenuBarLayout.isPointer(CGPoint(x: 1600, y: 960), over: strip))
+    }
+
+    @Test func featherSkipsSharpWindows() {
+        let screen = CGRect(x: 0, y: 0, width: 1512, height: 982)
+        let zone = MenuBarLayout.featherZone(screen: screen, menuBarHeight: 33)
+        #expect(zone == CGRect(x: 0, y: 33, width: 1512, height: MenuBarLayout.featherDepth))
+
+        let focused = CGRect(x: 100, y: 33, width: 800, height: 600)   // right under the menu bar
+        let lower = CGRect(x: 900, y: 300, width: 400, height: 300)    // nowhere near it
+        let menuBar = CGRect(x: 0, y: 0, width: 1512, height: 33)      // only touches the zone
+        let holes = MenuBarLayout.featherHoles(sharpWindows: [focused, lower, menuBar], zone: zone)
+        #expect(holes == [CGRect(x: 100, y: 33, width: 800, height: MenuBarLayout.featherDepth)])
+    }
+
+    @Test func openMenusAreRecognised() {
+        #expect(MenuBarLayout.isMenu(layer: 101, frame: CGRect(x: 0, y: 33, width: 200, height: 300)))
+        #expect(!MenuBarLayout.isMenu(layer: 24, frame: CGRect(x: 0, y: 0, width: 1512, height: 33)))
+        #expect(!MenuBarLayout.isMenu(layer: 0, frame: CGRect(x: 0, y: 33, width: 800, height: 600)))
+        #expect(!MenuBarLayout.isMenu(layer: 1000, frame: CGRect(x: 0, y: 981, width: 1, height: 1)))
+    }
+
+    @Test func menuBarBlurIsOffByDefault() throws {
+        #expect(AppSettings().blurMenuBar == false)
+        let decoded = try JSONDecoder().decode(AppSettings.self, from: Data(#"{"startEnabled": true}"#.utf8))
+        #expect(decoded.blurMenuBar == false)
+    }
+}
+
 @Suite struct MissionControlTests {
     @Test func hoveredThumbnailIsTheSmallestUnderThePointer() {
         let big = CGRect(x: 0, y: 0, width: 400, height: 300)

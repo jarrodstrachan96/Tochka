@@ -44,6 +44,9 @@ final class FocusEngine: ObservableObject {
     private var overlays: [OverlayKey: OverlayWindow] = [:]
     /// Shown only while Mission Control is open, when the hover blur is on.
     private var missionControlOverlays: [UInt32: OverlayWindow] = [:]
+    /// Blur strips over each display's menu bar, when that option is on.
+    private var menuBarOverlays: [UInt32: OverlayWindow] = [:]
+    private var menuBarRevealed: [UInt32: Bool] = [:]
     /// The window kept sharp on each display, remembered for Mission Control. Frozen
     /// while Mission Control is open, so its own windows can't change the answer.
     private var focusedWindows: [UInt32: UInt32] = [:]
@@ -188,7 +191,7 @@ final class FocusEngine: ObservableObject {
         setStatus(.on)
 
         let allWindows = WindowServer.windows()
-        let overlayIDs = Set((Array(overlays.values) + Array(missionControlOverlays.values)).map { UInt32($0.windowNumber) })
+        let overlayIDs = Set(allOverlays.map { UInt32($0.windowNumber) })
         let windows = allWindows.filter { !overlayIDs.contains($0.id) }
 
         var sharpBundles = Set(settings.ignoredApps)
@@ -212,8 +215,15 @@ final class FocusEngine: ObservableObject {
             fullScreenDisplays: spaces?.fullScreenDisplays ?? []
         )
 
+        let menuOpen = settings.blurMenuBar && allWindows.contains {
+            !overlayIDs.contains($0.id) && MenuBarLayout.isMenu(layer: $0.layer, frame: $0.frame)
+        }
         for screen in screens {
             let display = screen.displayID
+            let blursMenuBar = toggleState.isEnabled(display) && !isPeeked(display)
+                && !(layouts[screen.displayID]?.isFullScreen ?? false)
+            updateMenuBar(on: screen, blur: blursMenuBar, menuOpen: menuOpen,
+                          sharpWindows: settings.blurMenuBar ? sharpWindows(layouts[display], allWindows: allWindows, overlayIDs: overlayIDs) : [])
             guard toggleState.isEnabled(display), !isPeeked(display) else {
                 // Hide this display's overlays in every Space, not just the current one.
                 for (key, overlay) in overlays where key.display == display {
@@ -241,8 +251,85 @@ final class FocusEngine: ObservableObject {
     }
 
     private func hideAll() {
-        for overlay in overlays.values {
+        for overlay in Array(overlays.values) + Array(menuBarOverlays.values) {
             overlay.hide(fade: prefs.settings.fadeDuration)
+        }
+        menuBarRevealed = [:]
+    }
+
+    private var allOverlays: [OverlayWindow] {
+        Array(overlays.values) + Array(missionControlOverlays.values) + Array(menuBarOverlays.values)
+    }
+
+    // MARK: - Menu bar
+
+    /// Windows that stay sharp on a display: the anchor and everything stacked above it
+    /// (or, with no anchor, windows above the normal level), plus the overlay's holes.
+    private func sharpWindows(_ layout: ScreenLayout?, allWindows: [WindowInfo], overlayIDs: Set<UInt32>) -> [CGRect] {
+        var rects = layout?.holes ?? []
+        let anchorIndex = layout?.anchor.flatMap { id in allWindows.firstIndex { $0.id == id } }
+        for (index, window) in allWindows.enumerated()
+        where !overlayIDs.contains(window.id) && window.alpha > 0
+            && window.layer >= 0 && window.layer < NSWindow.Level.statusBar.rawValue {
+            if window.layer > 0 || (anchorIndex.map { index <= $0 } ?? false) {
+                rects.append(window.frame)
+            }
+        }
+        return rects
+    }
+
+    /// The strip sits over the main overlay, which has already tinted what's under the
+    /// menu bar; tinting again would make the menu bar a darker band.
+    private var menuBarStyle: OverlayStyle {
+        var style = currentStyle
+        style.tint = nil
+        return style
+    }
+
+    /// Blurs `screen`'s menu bar, or clears it. It stays sharp while the pointer is over
+    /// it or a menu is open, so it's always readable when you reach for it.
+    private func updateMenuBar(on screen: NSScreen, blur: Bool, menuOpen: Bool, sharpWindows: [CGRect]) {
+        let display = screen.displayID
+        let settings = prefs.settings
+        guard blur, settings.blurMenuBar,
+              let strip = MenuBarLayout.strip(screenFrame: screen.frame, visibleFrame: screen.visibleFrame)
+        else {
+            menuBarOverlays[display]?.hide(fade: settings.fadeDuration)
+            menuBarRevealed[display] = nil
+            return
+        }
+        let revealed = menuOpen || MenuBarLayout.isPointer(NSEvent.mouseLocation, over: strip)
+        // Revealing on hover should feel instant; turning the blur on or off follows the fade setting.
+        let wasRevealed = menuBarRevealed[display]
+        let fade = wasRevealed != nil && wasRevealed != revealed ? min(settings.fadeDuration, 0.12) : settings.fadeDuration
+        menuBarRevealed[display] = revealed
+
+        let overlay: OverlayWindow
+        let windowFrame = MenuBarLayout.windowFrame(for: strip)
+        if let existing = menuBarOverlays[display], existing.frame == windowFrame {
+            overlay = existing
+        } else {
+            menuBarOverlays[display]?.close()
+            overlay = OverlayWindow(screen: screen, spaceID: 0, joinsAllSpaces: true, menuBarFrame: windowFrame)
+            // Solid over the menu bar, fading out just below it. The rest of the window is
+            // there so the blur has real content to sample at its bottom edge.
+            overlay.backdropView.setFeather(solidFrom: MenuBarLayout.blendDepth, depth: MenuBarLayout.featherDepth)
+            overlay.backdropView.apply(style: menuBarStyle)
+            overlay.setOpacity(settings.opacity)
+            menuBarOverlays[display] = overlay
+        }
+        // Sharp windows right under the menu bar are cut out of the fade, so it never blurs them.
+        let zone = MenuBarLayout.featherZone(screen: screen.cgFrame, menuBarHeight: strip.height)
+        let holes = MenuBarLayout.featherHoles(sharpWindows: sharpWindows, zone: zone).map { rect in
+            CGRect(x: rect.minX - windowFrame.minX, y: NSScreen.primaryHeight - rect.maxY - windowFrame.minY,
+                   width: rect.width, height: rect.height)
+        }
+        overlay.backdropView.setHoles(holes)
+        if revealed {
+            overlay.hide(fade: fade)
+        } else {
+            if !overlay.isShown { overlay.orderFrontRegardless() }
+            overlay.show(fade: fade)
         }
     }
 
@@ -281,12 +368,14 @@ final class FocusEngine: ObservableObject {
 
     /// Overlays are created lazily, the first time each Space is shown on each display.
     func rebuildOverlays() {
-        for overlay in Array(overlays.values) + Array(missionControlOverlays.values) {
+        for overlay in allOverlays {
             overlay.orderOut(nil)
             overlay.close()
         }
         overlays = [:]
         missionControlOverlays = [:]
+        menuBarOverlays = [:]
+        menuBarRevealed = [:]
         tick()
     }
 
@@ -373,6 +462,10 @@ final class FocusEngine: ObservableObject {
         let style = currentStyle
         for overlay in Array(overlays.values) + Array(missionControlOverlays.values) {
             overlay.backdropView.apply(style: style)
+            overlay.setOpacity(prefs.settings.opacity)
+        }
+        for overlay in menuBarOverlays.values {
+            overlay.backdropView.apply(style: menuBarStyle)
             overlay.setOpacity(prefs.settings.opacity)
         }
     }

@@ -54,7 +54,7 @@ If you prefer keys, these are the defaults. Every shortcut can be re-recorded or
 </p>
 
 ### Focus that follows you
-- Everything behind the active window is blurred, and the menu bar and Dock stay sharp.
+- Everything behind the active window is blurred, and the menu bar and Dock stay sharp. Optionally, **blur the menu bar** too: it sharpens as soon as you point at it or open a menu.
 - **Each display keeps its own top window sharp**, or switch to **only the active window** and blur every other display completely.
 - Turn displays on or off individually from the menu bar.
 - Each Space has its own blur, so switching desktops doesn't make it jump around. Fullscreen apps and videos are never blurred.
@@ -132,6 +132,7 @@ The only time Tochka goes online is to check for updates: when you click **Check
 - Each Space gets its own overlay per display, so switching Spaces slides the blur in with that Space's windows instead of rearranging it afterwards. Fullscreen Spaces are left unblurred. Both rely on the private `CGSCopyManagedDisplaySpaces` call; without it, Tochka falls back to one overlay that joins every Space.
 - `BackdropView` blurs with the window server's backdrop layer, the same mechanism `NSVisualEffectView` uses. Driving it directly makes the radius and saturation adjustable. `CABackdropLayer` and `CAFilter` are private API, so they're looked up at runtime, with a plain `NSVisualEffectView` as the fallback.
 - `Updater` reads the latest release from the GitHub API, downloads the attached `Tochka-<version>.zip`, unpacks it with `ditto` next to the running app, checks the bundle identifier, version and code signature, swaps it in with `FileManager.replaceItemAt`, and relaunches once the old process has quit.
+- The optional menu bar blur is a separate strip just above the menu bar (`NSWindow.Level.statusBar`), below open menus. It hides while the pointer is over the menu bar or a window at a menu level (25–101) is on screen, such as an open menu or a menu bar popover.
 - Overlays hide during Mission Control (`.transient`). With the hover option on, `MissionControlMonitor` polls the accessibility tree of WindowManager (macOS 26; the Dock on earlier versions) for its `mc.display` group, reads each thumbnail button's frame and window ID (`wid`), and shows a separate overlay with rounded holes over the active window's thumbnail and the one under the pointer.
 - Global shortcuts use Carbon `RegisterEventHotKey`, and gestures use a global mouse-moved monitor. Neither needs Accessibility permission.
 - `TochkaCore` holds the pure logic (layout, rectangle maths, shake detection, display toggling, settings) and is unit tested.
